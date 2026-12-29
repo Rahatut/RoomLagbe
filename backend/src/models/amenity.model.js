@@ -40,13 +40,13 @@ export const AmenityModel = {
     return rows;
   },
 
-  addApartmentAmenity: async (apartmentId, amenityId) => {
+  addApartmentAmenity: async (apartmentId, amenityId, db = pool) => {
     const query = `
       INSERT INTO apartment_amenity (apartment_id, amenity_id)
       VALUES ($1, $2)
       ON CONFLICT DO NOTHING;
     `;
-    await pool.query(query, [apartmentId, amenityId]);
+    await db.query(query, [apartmentId, amenityId]);
   },
 
   removeApartmentAmenity: async (apartmentId, amenityId) => {
@@ -56,13 +56,13 @@ export const AmenityModel = {
     );
   },
 
-  addRoomAmenity: async (roomId, amenityId) => {
+  addRoomAmenity: async (roomId, amenityId, db = pool) => {
     const query = `
       INSERT INTO room_amenity (room_id, amenity_id)
       VALUES ($1, $2)
       ON CONFLICT DO NOTHING;
     `;
-    await pool.query(query, [roomId, amenityId]);
+    await db.query(query, [roomId, amenityId]);
   },
 
   removeRoomAmenity: async (roomId, amenityId) => {

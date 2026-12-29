@@ -1,14 +1,26 @@
-import axios from 'axios';
+import { CommuteModel } from '../models/commute.model.js';
+import { ListingModel } from '../models/listing.model.js';
+import { UniversityModel } from '../models/university.model.js';
+import { calculateDistance } from '../utils/distance.js';
+import { assertFound, requireFields } from '../utils/httpError.js';
+
+const WALKING_SPEED_KMH = 5;
 
 export const CommuteService = {
-  calculateWalkingTime: async (from, to) => {
-    // OpenStreetMap / OSRM API
-    const url = `https://router.project-osrm.org/route/v1/walking/${from.lng},${from.lat};${to.lng},${to.lat}?overview=false`;
+  /** Straight-line estimate between a listing and a university. */
+  async calculate(listingId, universityId) {
+    requireFields({ listingId, universityId }, ['listingId', 'universityId']);
+    const listing = assertFound(await ListingModel.findById(listingId), 'Listing not found');
+    const university = assertFound(await UniversityModel.findById(universityId), 'University not found');
 
-    const { data } = await axios.get(url);
-    return {
-      distance_km: data.routes[0].distance / 1000,
-      walking_time: Math.round(data.routes[0].duration / 60)
-    };
-  }
+    // NUMERIC columns arrive from pg as strings
+    const distance = calculateDistance(
+      Number(listing.latitude),
+      Number(listing.longitude),
+      Number(university.latitude),
+      Number(university.longitude)
+    );
+    const walkingMinutes = Math.round((distance / WALKING_SPEED_KMH) * 60);
+    return CommuteModel.upsert(listingId, universityId, distance.toFixed(2), walkingMinutes);
+  },
 };

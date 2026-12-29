@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { useApp } from '../context/AppContext';
-import VerificationForm from './VerificationForm.jsx';
+import VerificationForm from '../components/VerificationForm';
 
 export default function ProfileVerificationPage() {
   const navigate = useNavigate();

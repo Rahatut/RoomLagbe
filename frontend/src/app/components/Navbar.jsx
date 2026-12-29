@@ -25,7 +25,7 @@ export default function Navbar() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const fetchNotifications = async () => {
-    if (!isAuthenticated || currentUser?.role !== 'student') {
+    if (!isAuthenticated || currentUser?.role === 'admin') {
       setUnreadNotifications(0);
       setNotifications([]);
       return;
@@ -96,15 +96,17 @@ export default function Navbar() {
                     Wishlist
                   </Button>
                 )}
-                <Button variant="ghost" onClick={() => navigate('/saved-searches')}>
-                  <Bookmark className="h-4 w-4 mr-2" />
-                  Saved Searches
-                </Button>
+                {currentUser?.role === 'student' && (
+                  <Button variant="ghost" onClick={() => navigate('/saved-searches')}>
+                    <Bookmark className="h-4 w-4 mr-2" />
+                    Saved Searches
+                  </Button>
+                )}
                 <Button variant="ghost" onClick={() => navigate('/dashboard')}>
                   <LayoutDashboard className="h-4 w-4 mr-2" />
                   Dashboard
                 </Button>
-                {currentUser?.role === 'student' && (
+                {currentUser?.role !== 'admin' && (
                   <DropdownMenu open={notificationsOpen} onOpenChange={setNotificationsOpen}>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" className="relative">

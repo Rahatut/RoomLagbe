@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 import authService from '../services/auth.service';
 import wishlistService from '../services/wishlist.service';
 import savedSearchService from '../services/savedSearch.service';
@@ -6,147 +6,63 @@ import savedSearchService from '../services/savedSearch.service';
 const AppContext = createContext(undefined);
 
 export function AppProvider({ children }) {
-  // Initialize user from localStorage if available
-  const [currentUser, setCurrentUser] = useState(() => {
-    return authService.getCurrentUser();
-  });
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return authService.isAuthenticated();
-  });
+  const [currentUser, setUser] = useState(() => authService.getCurrentUser());
   const [wishlist, setWishlist] = useState([]);
   const [savedSearches, setSavedSearches] = useState([]);
+  const isAuthenticated = Boolean(currentUser);
+  const isStudent = currentUser?.role === 'student';
+  const userId = currentUser?.user_id;
 
-  // Fetch wishlist from backend
-  const fetchWishlist = async () => {
-    if (!authService.isAuthenticated() || authService.getCurrentUser()?.role !== 'student') {
-      return;
-    }
-    try {
-      const data = await wishlistService.getWishlist();
-      setWishlist(data);
-    } catch (error) {
-      console.error('Failed to sync wishlist:', error);
-    }
+  // Keep localStorage in step so profile changes survive a reload
+  const setCurrentUser = (user) => {
+    authService.saveUser(user);
+    setUser(user);
   };
 
-  // Fetch saved searches from backend
-  const fetchSavedSearches = async () => {
-    if (!authService.isAuthenticated() || authService.getCurrentUser()?.role !== 'student') {
-      return;
-    }
-    try {
-      const data = await savedSearchService.getAll();
-      setSavedSearches(data);
-    } catch (error) {
-      console.error('Failed to sync saved searches:', error);
-    }
-  };
+  const fetchWishlist = async () => setWishlist(await wishlistService.getWishlist());
 
-  // Sync state and fetch data on mount
   useEffect(() => {
-    const user = authService.getCurrentUser();
-    const authenticated = authService.isAuthenticated();
-    setCurrentUser(user);
-    setIsAuthenticated(authenticated);
+    setWishlist([]);
+    setSavedSearches([]);
+    if (!isStudent) return;
 
-    if (authenticated && user?.role === 'student') {
-      fetchWishlist();
-      fetchSavedSearches();
-    }
-  }, []);
+    fetchWishlist().catch((error) => console.error('Failed to load wishlist:', error));
+    savedSearchService
+      .getAll()
+      .then(setSavedSearches)
+      .catch((error) => console.error('Failed to load saved searches:', error));
+  }, [userId, isStudent]);
 
-  /**
-   * Login handler
-   */
   const login = async (username, password) => {
-    try {
-      const response = await authService.login(username, password);
-      setCurrentUser(response.user);
-      setIsAuthenticated(true);
-      // Fetch wishlist and saved searches immediately after login if student
-      if (response.user?.role === 'student') {
-        fetchWishlist();
-        fetchSavedSearches();
-      }
-      return response;
-    } catch (error) {
-      throw error;
-    }
+    const response = await authService.login(username, password);
+    setUser(response.user);
+    return response;
   };
 
-  /**
-   * Register handler
-   */
-  const register = async (userData) => {
-    try {
-      const response = await authService.register(userData);
-      return response;
-    } catch (error) {
-      throw error;
-    }
-  };
-
-  /**
-   * Logout handler
-   */
   const logout = () => {
     authService.logout();
-    setCurrentUser(null);
-    setIsAuthenticated(false);
-    setWishlist([]); // Clear wishlist on logout
-    setSavedSearches([]); // Clear saved searches on logout
+    setUser(null);
   };
 
+  // The wishlist and saved-search actions reject on failure so callers can report it
   const addToWishlist = async (listingId) => {
-    if (!isAuthenticated || currentUser?.role !== 'student') return;
-    try {
-      // Optimistic update would be better but let's at least ensure we refresh
-      await wishlistService.addToWishlist(listingId);
-      await fetchWishlist(); // Await refresh to ensure state is current
-    } catch (error) {
-      console.error('Error adding to wishlist:', error);
-    }
+    await wishlistService.addToWishlist(listingId);
+    await fetchWishlist();
   };
 
   const removeFromWishlist = async (listingId) => {
-    if (!isAuthenticated || currentUser?.role !== 'student') return;
-    try {
-      await wishlistService.removeFromWishlist(listingId);
-      // Immediately filter locally for instant snap
-      setWishlist((prev) => prev.filter((item) => item.listing_id !== listingId && item.listingId !== listingId));
-    } catch (error) {
-      console.error('Error removing from wishlist:', error);
-    }
+    await wishlistService.removeFromWishlist(listingId);
+    setWishlist((prev) => prev.filter((item) => item.listing_id !== listingId));
   };
 
-  const isInWishlist = (listingId) => {
-    return wishlist.some((item) => item.listing_id === listingId || item.listingId === listingId);
-  };
-
-  const addSavedSearch = async (search) => {
-    if (!isAuthenticated || currentUser?.role !== 'student') return;
-    try {
-      const searchData = {
-        name: search.name,
-        ...search.filters,
-      };
-      const createdSearch = await savedSearchService.create(searchData);
-      setSavedSearches((prev) => [...prev, createdSearch]);
-    } catch (error) {
-      console.error('Error saving search:', error);
-      throw error;
-    }
+  const addSavedSearch = async ({ name, filters }) => {
+    const created = await savedSearchService.create({ name, ...filters });
+    setSavedSearches((prev) => [created, ...prev]);
   };
 
   const removeSavedSearch = async (id) => {
-    if (!isAuthenticated || currentUser?.role !== 'student') return;
-    try {
-      await savedSearchService.delete(id);
-      setSavedSearches((prev) => prev.filter((search) => search.saved_search_id !== id && search.id !== id));
-    } catch (error) {
-      console.error('Error deleting search:', error);
-      throw error;
-    }
+    await savedSearchService.delete(id);
+    setSavedSearches((prev) => prev.filter((search) => search.saved_search_id !== id));
   };
 
   return (
@@ -156,12 +72,12 @@ export function AppProvider({ children }) {
         setCurrentUser,
         isAuthenticated,
         login,
-        register,
+        register: authService.register,
         logout,
         wishlist,
         addToWishlist,
         removeFromWishlist,
-        isInWishlist,
+        isInWishlist: (listingId) => wishlist.some((item) => item.listing_id === listingId),
         savedSearches,
         addSavedSearch,
         removeSavedSearch,

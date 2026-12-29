@@ -1,18 +1,11 @@
 import { Navigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
-/**
- * ProtectedRoute Component
- * Wraps routes that require authentication
- * Redirects to login if user is not authenticated
- */
-export default function ProtectedRoute({ children }) {
-    const { isAuthenticated } = useApp();
+/** Requires a logged-in user and, when `roles` is given, one of those roles. */
+export default function ProtectedRoute({ children, roles }) {
+  const { isAuthenticated, currentUser } = useApp();
 
-    if (!isAuthenticated) {
-        // Redirect to login if not authenticated
-        return <Navigate to="/login" replace />;
-    }
-
-    return children;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (roles && !roles.includes(currentUser.role)) return <Navigate to="/dashboard" replace />;
+  return children;
 }

@@ -1,112 +1,24 @@
-import api from './api.js';
+import { request } from './api';
 
-/**
- * Admin Service
- * Handles all admin-related API calls
- */
+const list = (url) => () => request({ url });
+const act = (resource, action) => (id, reason) =>
+  request({ method: 'patch', url: `/admin/${resource}/${id}/${action}`, data: { reason } });
 
 const adminService = {
-    // ---- Apartment Verification ----
-    async getPendingApartments() {
-        try {
-            const response = await api.get('/admin/apartments/pending');
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
+  getPendingApartments: list('/admin/apartments/pending'),
+  approveApartment: act('apartments', 'approve'),
+  rejectApartment: act('apartments', 'reject'),
 
-    async approveApartment(id) {
-        try {
-            const response = await api.patch(`/admin/apartments/${id}/approve`);
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
+  getPendingListings: list('/admin/listings/pending'),
+  approveListing: act('listings', 'approve'),
+  rejectListing: act('listings', 'reject'),
 
-    async rejectApartment(id, reason) {
-        try {
-            const response = await api.patch(`/admin/apartments/${id}/reject`, { reason });
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
+  getPendingStudents: list('/admin/users/pending/students'),
+  getPendingOwners: list('/admin/users/pending/owners'),
+  approveUser: act('users', 'approve'),
+  rejectUser: act('users', 'reject'),
 
-    // ---- Listing Verification ----
-    async getPendingListings() {
-        try {
-            const response = await api.get('/admin/listings/pending');
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    async approveListing(id) {
-        try {
-            const response = await api.patch(`/admin/listings/${id}/approve`);
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    async rejectListing(id, reason) {
-        try {
-            const response = await api.patch(`/admin/listings/${id}/reject`, { reason });
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    // ---- User Verification ----
-    async getPendingStudents() {
-        try {
-            const response = await api.get('/admin/users/pending/students');
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    async getPendingOwners() {
-        try {
-            const response = await api.get('/admin/users/pending/owners');
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    async approveUser(userId) {
-        try {
-            const response = await api.patch(`/admin/users/${userId}/approve`);
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    async rejectUser(userId) {
-        try {
-            const response = await api.patch(`/admin/users/${userId}/reject`);
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
-
-    async getAnalyticsSummary() {
-        try {
-            const response = await api.get('/admin/analytics/summary');
-            return response.data;
-        } catch (error) {
-            throw error.response?.data || error;
-        }
-    },
+  getAnalyticsSummary: list('/admin/analytics/summary'),
 };
 
 export default adminService;

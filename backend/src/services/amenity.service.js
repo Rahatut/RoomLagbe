@@ -1,68 +1,32 @@
 import { AmenityModel } from '../models/amenity.model.js';
-import { ApartmentModel } from '../models/apartment.model.js';
-import { RoomModel } from '../models/room.model.js';
-
-/**
- * Helper to verify a user owns the apartment before modifying its amenities.
- */
-const verifyApartmentOwnership = async (apartmentId, userId) => {
-  const apartment = await ApartmentModel.findById(apartmentId);
-  if (!apartment) throw new Error('Apartment not found');
-  if (apartment.owner_id !== userId) throw new Error('Not authorized to modify this apartment');
-};
-
-/**
- * Helper to verify a user owns the room before modifying its amenities.
- */
-const verifyRoomOwnership = async (roomId, userId) => {
-  const room = await RoomModel.findById(roomId);
-  if (!room) throw new Error('Room not found');
-  await verifyApartmentOwnership(room.apartment_id, userId);
-};
-
+import { requireFields } from '../utils/httpError.js';
+import { requireOwnedApartment, requireOwnedRoom } from '../utils/ownership.js';
 
 export const AmenityService = {
-  // --- Master Amenity List (Admin) ---
-  createAmenity: async (name) => {
+  getAllAmenities: () => AmenityModel.findAll(),
+  createAmenity: (name) => {
+    requireFields({ name }, ['name']);
     return AmenityModel.create(name);
   },
-  
-  deleteAmenity: async (amenityId) => {
-    // The DB schema should cascade deletes to join tables.
-    return AmenityModel.remove(amenityId);
+  deleteAmenity: (id) => AmenityModel.remove(id),
+
+  getAmenitiesForApartment: (apartmentId) => AmenityModel.findByApartment(apartmentId),
+  async addAmenityToApartment(apartmentId, amenityId, userId) {
+    await requireOwnedApartment(apartmentId, userId);
+    await AmenityModel.addApartmentAmenity(apartmentId, amenityId);
+  },
+  async removeAmenityFromApartment(apartmentId, amenityId, userId) {
+    await requireOwnedApartment(apartmentId, userId);
+    await AmenityModel.removeApartmentAmenity(apartmentId, amenityId);
   },
 
-  getAllAmenities: async () => {
-    return AmenityModel.findAll();
+  getAmenitiesForRoom: (roomId) => AmenityModel.findByRoom(roomId),
+  async addAmenityToRoom(roomId, amenityId, userId) {
+    await requireOwnedRoom(roomId, userId);
+    await AmenityModel.addRoomAmenity(roomId, amenityId);
   },
-
-  // --- Apartment Amenities (Owner) ---
-  getAmenitiesForApartment: async (apartmentId) => {
-    return AmenityModel.findByApartment(apartmentId);
+  async removeAmenityFromRoom(roomId, amenityId, userId) {
+    await requireOwnedRoom(roomId, userId);
+    await AmenityModel.removeRoomAmenity(roomId, amenityId);
   },
-  
-  addAmenityToApartment: async (apartmentId, amenityId, userId) => {
-    await verifyApartmentOwnership(apartmentId, userId);
-    return AmenityModel.addApartmentAmenity(apartmentId, amenityId);
-  },
-
-  removeAmenityFromApartment: async (apartmentId, amenityId, userId) => {
-    await verifyApartmentOwnership(apartmentId, userId);
-    return AmenityModel.removeApartmentAmenity(apartmentId, amenityId);
-  },
-
-  // --- Room Amenities (Owner) ---
-  getAmenitiesForRoom: async (roomId) => {
-    return AmenityModel.findByRoom(roomId);
-  },
-
-  addAmenityToRoom: async (roomId, amenityId, userId) => {
-    await verifyRoomOwnership(roomId, userId);
-    return AmenityModel.addRoomAmenity(roomId, amenityId);
-  },
-
-  removeAmenityFromRoom: async (roomId, amenityId, userId) => {
-    await verifyRoomOwnership(roomId, userId);
-    return AmenityModel.removeRoomAmenity(roomId, amenityId);
-  }
 };

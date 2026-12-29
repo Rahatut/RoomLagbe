@@ -1,13 +1,13 @@
 import { useNavigate } from 'react-router-dom';
-import { Home, Plus, Users, Eye, Check, X, Heart, CheckCircle, BarChart2, TrendingUp, ChevronDown, Trash2, CheckSquare } from 'lucide-react';
+import { Home, Plus, Users, Eye, Check, X, Heart, CheckCircle, BarChart2, TrendingUp, Trash2, CheckSquare } from 'lucide-react';
 import { Button } from './ui/button';
 import { Card, CardContent } from './ui/card';
 import { Badge } from './ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
-import { useApp } from '../context/AppContext';
+import StatCard from './dashboard/StatCard';
 import { useState, useEffect } from 'react';
-import listingService from '../services/listing.service';
+import { useMyListings } from '../hooks/useMyListings';
 import bookingService from '../services/booking.service';
 import { formatCurrency, formatDate } from '../lib/utils';
 import { Loader2 } from 'lucide-react';
@@ -15,58 +15,20 @@ import { toast } from 'sonner';
 
 export default function OwnerDashboard() {
   const navigate = useNavigate();
-  const { currentUser, wishlist } = useApp();
-  const [listings, setListings] = useState([]);
+  const {
+    listings,
+    loading,
+    deletingListingId,
+    closingListingId,
+    handleDeleteListing,
+    handleCloseListing,
+  } = useMyListings({
+    closeConfirm: 'Mark this listing as closed? This means you found a tenant. The listing will be hidden from search.',
+    closeSuccess: 'Listing closed — congratulations on finding a tenant!',
+  });
   const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [bookingsLoading, setBookingsLoading] = useState(true);
   const [selectedListingId, setSelectedListingId] = useState(null);
-  const [deletingListingId, setDeletingListingId] = useState(null);
-  const [closingListingId, setClosingListingId] = useState(null);
-
-  const handleDeleteListing = async (listingId) => {
-    if (!window.confirm('Remove this listing? It will be marked as deleted and hidden from search.')) return;
-    setDeletingListingId(listingId);
-    try {
-      await listingService.deleteListing(listingId);
-      setListings(prev => prev.filter(l => l.listing_id !== listingId));
-      toast.success('Listing removed');
-    } catch (error) {
-      toast.error(error.message || 'Failed to remove listing');
-    } finally {
-      setDeletingListingId(null);
-    }
-  };
-
-  const handleCloseListing = async (listingId) => {
-    if (!window.confirm('Mark this listing as closed? This means you found a tenant. The listing will be hidden from search.')) return;
-    setClosingListingId(listingId);
-    try {
-      await listingService.closeListing(listingId);
-      setListings(prev => prev.map(l =>
-        l.listing_id === listingId ? { ...l, availability_status: 'closed' } : l
-      ));
-      toast.success('Listing closed — congratulations on finding a tenant!');
-    } catch (error) {
-      toast.error(error.message || 'Failed to close listing');
-    } finally {
-      setClosingListingId(null);
-    }
-  };
-
-  useEffect(() => {
-    const fetchMyListings = async () => {
-      try {
-        const data = await listingService.getMine();
-        setListings(data);
-      } catch (error) {
-        console.error('Error fetching my listings:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchMyListings();
-  }, []);
 
   useEffect(() => {
     const fetchBookings = async () => {
@@ -84,17 +46,11 @@ export default function OwnerDashboard() {
 
   const handleUpdateBookingStatus = async (bookingId, status) => {
     try {
-      console.log('Updating booking:', bookingId, 'to status:', status);
       await bookingService.updateStatus(bookingId, status);
       toast.success(`Booking ${status} successfully`);
-      // Refresh bookings
-      const data = await bookingService.getOwnerBookings();
-      setBookings(data);
+      setBookings(await bookingService.getOwnerBookings());
     } catch (error) {
-      console.error('Error updating booking status:', error);
-      console.error('Error response:', error.response?.data);
-      const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || `Failed to ${status} booking`;
-      toast.error(errorMessage);
+      toast.error(error.message || 'Failed to update booking');
     }
   };
 
@@ -118,10 +74,6 @@ export default function OwnerDashboard() {
     };
   }).sort((a, b) => b.requestCount - a.requestCount);
 
-  const myListingsWishlisted = wishlist.filter(w =>
-    listings.some(l => l.listing_id === w.listing_id)
-  );
-
   if (loading) {
     return (
       <div className="flex justify-center items-center py-20">
@@ -141,65 +93,15 @@ export default function OwnerDashboard() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 mb-8">
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">My Listings</p>
-                <p className="text-2xl font-semibold mt-1">{activeListings.length}</p>
-              </div>
-              <Home className="h-10 w-10 text-blue-600" />
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard label="My Listings" value={activeListings.length} icon={Home} iconClass="text-blue-600" />
 
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Closed / Rented</p>
-                <p className="text-2xl font-semibold mt-1 text-green-600">{closedListings.length}</p>
-              </div>
-              <CheckSquare className="h-10 w-10 text-green-500" />
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard label="Closed / Rented" value={closedListings.length} icon={CheckSquare} iconClass="text-green-500" valueClass="text-green-600" />
 
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Pending Requests</p>
-                <p className="text-2xl font-semibold mt-1">{pendingBookings.length}</p>
-              </div>
-              <Eye className="h-10 w-10 text-yellow-500" />
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard label="Pending Requests" value={pendingBookings.length} icon={Eye} iconClass="text-yellow-500" />
 
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Total Requests</p>
-                <p className="text-2xl font-semibold mt-1">{bookings.length}</p>
-              </div>
-              <Users className="h-10 w-10 text-purple-600" />
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard label="Total Requests" value={bookings.length} icon={Users} iconClass="text-purple-600" />
 
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Approved</p>
-                <p className="text-2xl font-semibold mt-1 text-green-600">{approvedBookings.length}</p>
-              </div>
-              <CheckCircle className="h-10 w-10 text-green-500" />
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard label="Approved" value={approvedBookings.length} icon={CheckCircle} iconClass="text-green-500" valueClass="text-green-600" />
 
         <Card>
           <CardContent className="p-6">
@@ -213,17 +115,7 @@ export default function OwnerDashboard() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Total Wishlist Adds</p>
-                <p className="text-2xl font-semibold mt-1">{listings.reduce((sum, l) => sum + (l.wishlist_count ?? 0), 0)}</p>
-              </div>
-              <Heart className="h-10 w-10 text-red-500" />
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard label="Total Wishlist Adds" value={listings.reduce((sum, l) => sum + (l.wishlist_count ?? 0), 0)} icon={Heart} iconClass="text-red-500" />
       </div>
 
       {/* My Listings */}

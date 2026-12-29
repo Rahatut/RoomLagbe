@@ -4,29 +4,24 @@ import { Card, CardContent } from './ui/card';
 import { Button } from './ui/button';
 import { Badge } from './ui/badge';
 import { formatCurrency, formatDate, getFairRentColor, getFairRentLabel } from '../lib/utils';
-import { useApp } from '../context/AppContext';
-import { toast } from 'sonner';
+import { useWishlistToggle } from '../hooks/useWishlistToggle';
 
 export default function ListingCard({ listing, type }) {
   const navigate = useNavigate();
-  const { addToWishlist, removeFromWishlist, isInWishlist, currentUser } = useApp();
-
-  // Handle both id (mock) and listing_id (backend)
-  const listingId = listing?.listing_id || listing?.id;
-  const isWishlisted = isInWishlist(listingId);
+  const listingId = listing?.listing_id;
+  const { isWishlisted, canWishlist, toggle } = useWishlistToggle(listing);
 
   // Handle both snake_case (backend) and camelCase (mock)
   const title = listing?.title || listing?.apartment_title || listing?.room_name || 'Untitled Listing';
   const price = listing?.price_per_person || listing?.pricePerPerson || 0;
-  const locationName = listing?.location?.area_name || listing?.area_name || listing?.location || 'Unknown Location';
+  const locationName = listing?.location || 'Unknown Location';
   const apartmentType = listing?.apartment_type || listing?.apartmentType;
   const maxOccupancy = listing?.max_occupancy || listing?.maxOccupancy;
   const womenOnly = listing?.women_only !== undefined ? listing?.women_only : listing?.womenOnly;
   const isApartmentListing = type === 'apartment' || listing?.listing_type === 'apartment';
   const fairRentScore = listing?.fair_rent_score !== undefined ? listing?.fair_rent_score : listing?.fairRentScore;
-  const ownerName = listing?.owner_name || listing?.ownerName || 'Property Owner';
-  const studentName = listing?.student_name || listing?.studentName || 'Student';
-  const postedByName = isApartmentListing ? ownerName : studentName;
+  // For room shares the API returns the posting student as owner_name
+  const postedByName = listing?.owner_name || (isApartmentListing ? 'Property Owner' : 'Student');
   const isPosterVerified = [
     listing?.poster_verification_status,
     listing?.owner_verification_status,
@@ -38,25 +33,6 @@ export default function ListingCard({ listing, type }) {
 
   // Availability date handling
   const availabilityDate = listing?.available_from || listing?.availabilityDate || listing?.availableFrom;
-
-  const handleWishlistToggle = async (e) => {
-    e.stopPropagation();
-    
-    // Redirect to login if not authenticated
-    if (!currentUser) {
-      toast.info('Please login to add items to wishlist');
-      navigate('/login');
-      return;
-    }
-    
-    if (isWishlisted) {
-      await removeFromWishlist(listingId);
-      toast.success('Removed from wishlist');
-    } else {
-      await addToWishlist(listingId);
-      toast.success('Added to wishlist');
-    }
-  };
 
   const handleCardClick = () => {
     navigate(`/listing/${listingId}?type=${type || listing?.listing_type || 'apartment'}`);
@@ -77,13 +53,13 @@ export default function ListingCard({ listing, type }) {
           alt="Property"
           className="w-full h-full object-cover"
         />
-        {(!currentUser || currentUser?.role === 'student') && (currentUser?.user_id || currentUser?.id) !== listing.creator_id && (
+        {canWishlist && (
           <Button
             variant="ghost"
             size="icon"
             className={`absolute top-2 right-2 bg-white/90 hover:bg-white ${isWishlisted ? 'text-red-500' : ''
               }`}
-            onClick={handleWishlistToggle}
+            onClick={toggle}
           >
             <Heart className={`h-5 w-5 ${isWishlisted ? 'fill-current' : ''}`} />
           </Button>

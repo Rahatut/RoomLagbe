@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MapContainer, TileLayer, Circle, CircleMarker, Popup, useMapEvents } from 'react-leaflet';
+import { MapContainer, Circle, CircleMarker, Popup, useMapEvents } from 'react-leaflet';
 import { BarChart3, Loader2, MapPin } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import Navbar from '../../components/Navbar';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
-import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Slider } from '../../components/ui/slider';
 import listingService from '../../services/listing.service';
@@ -12,8 +11,9 @@ import adminService from '../../services/admin.service';
 import { calculateDistance, formatCurrency } from '../../lib/utils';
 import { useApp } from '../../context/AppContext';
 import { toast } from 'sonner';
-
-const DEFAULT_CENTER = [23.8103, 90.4125];
+import PlaceSearchInput from '../../components/PlaceSearchInput';
+import { OsmTileLayer } from '../../components/map';
+import { DEFAULT_CENTER } from '../../lib/geo';
 
 function getListingPrice(listing) {
   const price = listing?.price_per_person
@@ -25,7 +25,7 @@ function getListingPrice(listing) {
 }
 
 function getListingArea(listing) {
-  return listing?.location?.area_name || listing?.area_name || listing?.location || 'Unknown Area';
+  return listing?.location || 'Unknown Area';
 }
 
 function groupAreaStats(listings) {
@@ -84,19 +84,14 @@ export default function AdminAnalyticsPage() {
   const { currentUser } = useApp();
 
   const [allListings, setAllListings] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [radiusKm, setRadiusKm] = useState(3);
   const [center, setCenter] = useState(DEFAULT_CENTER);
   const [locationSearch, setLocationSearch] = useState('');
-  const [suggestions, setSuggestions] = useState([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     const fetchAllListings = async () => {
-      setLoading(true);
       try {
         const response = await listingService.getAll({});
         const listings = Array.isArray(response?.listings)
@@ -109,8 +104,6 @@ export default function AdminAnalyticsPage() {
       } catch (error) {
         console.error('Failed to fetch listings analytics:', error);
         toast.error('Failed to load listing analytics');
-      } finally {
-        setLoading(false);
       }
     };
 
@@ -124,64 +117,11 @@ export default function AdminAnalyticsPage() {
       .finally(() => setSummaryLoading(false));
   }, []);
 
-  useEffect(() => {
-    const query = locationSearch.trim();
-    if (query.length < 3) {
-      setSuggestions([]);
-      setSearching(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(async () => {
-      setSearching(true);
-      try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=8`,
-          {
-            signal: controller.signal,
-            headers: { Accept: 'application/json' },
-          }
-        );
-
-        if (!response.ok) {
-          setSuggestions([]);
-          return;
-        }
-
-        const data = await response.json();
-        const items = Array.isArray(data)
-          ? data
-            .map((item, index) => ({
-              id: `${index}`,
-              name: item.display_name,
-              latitude: Number.parseFloat(item.lat),
-              longitude: Number.parseFloat(item.lon),
-            }))
-            .filter((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
-          : [];
-
-        setSuggestions(items);
-      } catch (error) {
-        if (error.name !== 'AbortError') {
-          setSuggestions([]);
-        }
-      } finally {
-        setSearching(false);
-      }
-    }, 250);
-
-    return () => {
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [locationSearch]);
-
   const listingsWithCoords = useMemo(() => {
     return allListings
       .map((listing) => {
-        const latitude = Number.parseFloat(listing?.latitude ?? listing?.location?.latitude);
-        const longitude = Number.parseFloat(listing?.longitude ?? listing?.location?.longitude);
+        const latitude = Number.parseFloat(listing?.latitude);
+        const longitude = Number.parseFloat(listing?.longitude);
         return {
           ...listing,
           latitude,
@@ -253,42 +193,15 @@ export default function AdminAnalyticsPage() {
           <CardContent className="space-y-4">
             <div>
               <Label>Choose Center Location</Label>
-              <div className="relative mt-2">
-                <Input
-                  value={locationSearch}
-                  onChange={(e) => {
-                    setLocationSearch(e.target.value);
-                    setShowSuggestions(true);
-                  }}
-                  onFocus={() => setShowSuggestions(true)}
-                  placeholder="Search location via OpenStreetMap"
-                />
-
-                {showSuggestions && locationSearch.trim() && (
-                  <div className="absolute z-30 mt-1 w-full rounded-md border bg-white shadow-sm max-h-52 overflow-y-auto">
-                    {searching ? (
-                      <div className="px-3 py-2 text-sm text-gray-500">Searching...</div>
-                    ) : suggestions.length > 0 ? (
-                      suggestions.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50"
-                          onClick={() => {
-                            setCenter([item.latitude, item.longitude]);
-                            setLocationSearch(item.name);
-                            setShowSuggestions(false);
-                          }}
-                        >
-                          {item.name}
-                        </button>
-                      ))
-                    ) : (
-                      <div className="px-3 py-2 text-sm text-gray-500">No matching places found</div>
-                    )}
-                  </div>
-                )}
-              </div>
+              <PlaceSearchInput
+                value={locationSearch}
+                onChange={setLocationSearch}
+                onSelect={(place) => {
+                  setCenter([place.latitude, place.longitude]);
+                  setLocationSearch(place.name);
+                }}
+                placeholder="Search area with OpenStreetMap (min 3 chars)"
+              />
             </div>
 
             <div>
@@ -317,10 +230,7 @@ export default function AdminAnalyticsPage() {
           <CardContent>
             <div className="h-[480px] rounded-lg overflow-hidden border border-gray-200">
               <MapContainer center={center} zoom={13} scrollWheelZoom style={{ height: '100%', width: '100%' }}>
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
+                <OsmTileLayer />
                 <MapClickHandler onMove={setCenter} />
 
                 <Circle

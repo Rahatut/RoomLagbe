@@ -36,8 +36,8 @@ BEGIN
 END $$;
 
 -- Optional: Update existing records to 'verified' if you want them available immediately
--- Uncomment if needed:
-UPDATE apartment SET verification_status = 'verified' WHERE verification_status = 'pending';
-UPDATE listing SET verification_status = 'verified' WHERE verification_status = 'pending';
+-- Uncomment if needed (this approves EVERY pending record):
+-- UPDATE apartment SET verification_status = 'verified' WHERE verification_status = 'pending';
+-- UPDATE listing SET verification_status = 'verified' WHERE verification_status = 'pending';
 
 SELECT 'Migration completed successfully!' as status;

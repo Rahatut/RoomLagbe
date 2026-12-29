@@ -11,8 +11,8 @@ export const FairRentService = {
   calculateAndStoreFairRentScore: async (apartmentId) => {
     // 1. Get target apartment details.
     const targetApartment = await ApartmentModel.findById(apartmentId);
-    if (!targetApartment || !targetApartment.location_id || !targetApartment.total_rent || !targetApartment.max_occupancy) {
-      console.error(`FairRentService: Cannot calculate score for apartment ${apartmentId} due to missing data.`);
+    if (!targetApartment || !targetApartment.location_id || !targetApartment.price_total || !targetApartment.max_occupancy) {
+      console.warn(`Fair rent score skipped for apartment ${apartmentId}: missing rent data.`);
       return;
     }
 
@@ -20,7 +20,7 @@ export const FairRentService = {
     const allApartmentsInLocation = await ApartmentModel.findByLocation(targetApartment.location_id);
 
     const comparableApartments = allApartmentsInLocation.filter(
-      apt => apt.apartment_id !== targetApartment.apartment_id && apt.total_rent && apt.max_occupancy
+      apt => apt.apartment_id !== targetApartment.apartment_id && apt.price_total && apt.max_occupancy
     );
 
     // 3. Calculate average rent per person for the location.
@@ -31,12 +31,12 @@ export const FairRentService = {
     }
 
     const totalRentPerPerson = comparableApartments.reduce((sum, apt) => {
-      return sum + (apt.total_rent / apt.max_occupancy);
+      return sum + (apt.price_total / apt.max_occupancy);
     }, 0);
     const averageRentPerPerson = totalRentPerPerson / comparableApartments.length;
 
     // 4. Compare the target apartment's rent per person to the average and score it.
-    const targetRentPerPerson = targetApartment.total_rent / targetApartment.max_occupancy;
+    const targetRentPerPerson = targetApartment.price_total / targetApartment.max_occupancy;
     const deviation = (targetRentPerPerson - averageRentPerPerson) / averageRentPerPerson;
 
     // Scoring logic: 
@@ -54,7 +54,5 @@ export const FairRentService = {
       apartment_id: apartmentId,
       fair_rent_score: score
     });
-
-    console.log(`Calculated and stored fair rent score for apartment ${apartmentId}: ${score}`);
   }
 };

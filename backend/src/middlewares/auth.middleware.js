@@ -1,41 +1,25 @@
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '../utils/jwt.js';
+import { HttpError } from '../utils/httpError.js';
 
 export const authenticate = (req, res, next) => {
-  const authHeader = req.headers.authorization;
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) throw new HttpError(401, 'Authentication token required');
 
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Authentication token required' });
-  }
-
-  const token = authHeader.split(' ')[1];
-
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    // Support both id and user_id for backward compatibility
-    req.user = {
-      ...decoded,
-      id: decoded.user_id || decoded.id,
-      user_id: decoded.user_id || decoded.id
-    };
-    next();
-  } catch (err) {
-    return res.status(403).json({ message: 'Invalid or expired token' });
+    decoded = verifyToken(token);
+  } catch {
+    throw new HttpError(401, 'Invalid or expired token');
   }
+
+  const id = decoded.user_id || decoded.id;
+  req.user = { ...decoded, id, user_id: id };
+  next();
 };
 
-export const authorize = (allowedRoles = []) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ message: 'User not authenticated' });
-    }
-
-    if (allowedRoles.length > 0 && !allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({ 
-        message: 'Access denied', 
-        requiredRole: allowedRoles 
-      });
-    }
-
-    next();
-  };
+export const authorize = (allowedRoles) => (req, res, next) => {
+  if (!allowedRoles.includes(req.user?.role)) {
+    throw new HttpError(403, 'Access denied', { requiredRole: allowedRoles });
+  }
+  next();
 };

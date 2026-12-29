@@ -1,24 +1,19 @@
-import express from 'express';
+import { Router } from 'express';
 import { ListingController } from '../controllers/listing.controller.js';
-import { authenticate } from '../middlewares/auth.middleware.js';
-import { uploadListingPhoto } from '../middlewares/uploadListingPhoto.middleware.js';
+import { authenticate, authorize } from '../middlewares/auth.middleware.js';
+import { uploadListingPhoto } from '../middlewares/upload.middleware.js';
 
-const router = express.Router();
+const router = Router();
+const canPost = authorize(['owner', 'student', 'admin']);
 
-// Public routes
 router.get('/', ListingController.getAll);
-
-// Protected routes (require login)
-router.get('/mine', authenticate, ListingController.getMine);
-
-// Public routes with parameters
+router.get('/mine', authenticate, ListingController.getMine); // must precede '/:id'
 router.get('/:id', ListingController.getById);
 
-// Other protected routes
-router.post('/', authenticate, ListingController.create);
+router.post('/', authenticate, canPost, ListingController.create);
+router.post('/photos', authenticate, uploadListingPhoto.any(), ListingController.addPhotos);
 router.put('/:id', authenticate, ListingController.update);
 router.delete('/:id', authenticate, ListingController.delete);
 router.patch('/:id/close', authenticate, ListingController.close);
-router.post('/photos', authenticate, uploadListingPhoto.any(), ListingController.addPhotos);
 
 export default router;

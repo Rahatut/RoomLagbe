@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 
 const runSchema = async () => {
   try {
-    const schemaPath = path.join(__dirname, '../config/schema.sql');
+    const schemaPath = path.join(__dirname, '../config/schema-complete.sql');
     const sql = fs.readFileSync(schemaPath, 'utf8');
     
     console.log('Executing database schema...');

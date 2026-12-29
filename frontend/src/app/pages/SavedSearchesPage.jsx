@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Trash2, Eye } from 'lucide-react';
+import locationService from '../services/location.service';
+import { Trash2 } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -12,6 +14,15 @@ export default function SavedSearchesPage() {
   const navigate = useNavigate();
   const { savedSearches, removeSavedSearch } = useApp();
 
+  const [locationNames, setLocationNames] = useState({});
+
+  useEffect(() => {
+    locationService
+      .getAll()
+      .then((rows) => setLocationNames(Object.fromEntries(rows.map((l) => [l.location_id, l.area_name]))))
+      .catch((error) => console.error('Failed to load locations:', error));
+  }, []);
+
   const handleDelete = async (id) => {
     try {
       await removeSavedSearch(id);
@@ -22,18 +33,14 @@ export default function SavedSearchesPage() {
   };
 
   const handleExecuteSearch = (search) => {
+    const { location, listingType, minPrice, maxPrice, womenOnly } = search.criteria || {};
     const params = new URLSearchParams();
-    const criteria = search.criteria || {};
-    if (criteria.location) params.set('location', criteria.location);
-    if (criteria.listingType && criteria.listingType !== 'all') params.set('type', criteria.listingType);
-    if (criteria.listing_type && criteria.listing_type !== 'all') params.set('type', criteria.listing_type);
-    if (criteria.minPrice !== undefined) params.set('minPrice', criteria.minPrice);
-    if (criteria.min_price !== undefined) params.set('minPrice', criteria.min_price);
-    if (criteria.maxPrice !== undefined) params.set('maxPrice', criteria.maxPrice);
-    if (criteria.max_price !== undefined) params.set('maxPrice', criteria.max_price);
-    if (criteria.womenOnly) params.set('womenOnly', 'true');
-    if (criteria.women_only) params.set('womenOnly', 'true');
-    navigate(`/search?${params.toString()}`);
+    if (location) params.set('location', location);
+    if (listingType) params.set('type', listingType);
+    if (minPrice !== undefined) params.set('minPrice', minPrice);
+    if (maxPrice !== undefined) params.set('maxPrice', maxPrice);
+    if (womenOnly) params.set('womenOnly', 'true');
+    navigate(`/search?${params}`);
   };
 
   return (
@@ -54,8 +61,8 @@ export default function SavedSearchesPage() {
           <div className="space-y-4">
             {savedSearches.map((search) => {
               const criteria = search.criteria || {};
-              const searchId = search.saved_search_id || search.id;
-              const searchName = search.name || `Search on ${new Date(search.created_at || search.createdAt).toLocaleDateString()}`;
+              const searchId = search.saved_search_id;
+              const searchName = search.name || `Search on ${new Date(search.created_at).toLocaleDateString()}`;
               return (
                 <Card key={searchId}>
                   <CardContent className="p-6">
@@ -63,42 +70,24 @@ export default function SavedSearchesPage() {
                       <div className="flex-1">
                         <h3 className="font-semibold text-lg">{searchName}</h3>
                         <p className="text-sm text-gray-500 mt-1">
-                          Created on {formatDate(search.created_at || search.createdAt)}
+                          Created on {formatDate(search.created_at)}
                         </p>
                         <div className="flex flex-wrap gap-2 mt-3">
                           {criteria.location && (
-                            <Badge variant="outline">Location: {criteria.location}</Badge>
+                            <Badge variant="outline">Location: {locationNames[criteria.location] || 'Selected area'}</Badge>
                           )}
-                          {criteria.min_price !== undefined || criteria.minPrice !== undefined ? (
+                          {criteria.minPrice !== undefined && (
                             <Badge variant="outline">
-                              Price: ৳{criteria.min_price || criteria.minPrice || 0} - ৳{criteria.max_price || criteria.maxPrice || 15000}
+                              Price: ৳{criteria.minPrice} - ৳{criteria.maxPrice ?? 15000}
                             </Badge>
-                          ) : null}
-                          {criteria.listing_type && (
-                            <Badge variant="outline">Type: {criteria.listing_type}</Badge>
                           )}
-                          {criteria.listingType && criteria.listingType !== 'all' && (
-                            <Badge variant="outline">Type: {criteria.listingType}</Badge>
-                          )}
-                          {criteria.women_only && (
-                            <Badge variant="outline">Women Only</Badge>
-                          )}
-                          {criteria.womenOnly && (
-                            <Badge variant="outline">Women Only</Badge>
-                          )}
+                          {criteria.listingType && <Badge variant="outline">Type: {criteria.listingType}</Badge>}
+                          {criteria.womenOnly && <Badge variant="outline">Women Only</Badge>}
                         </div>
                       </div>
                       <div className="flex space-x-2">
                         <Button onClick={() => handleExecuteSearch(search)}>
                           Search Again
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          onClick={() => handleExecuteSearch(search)}
-                          title="View Details"
-                        >
-                          <Eye className="h-4 w-4" />
                         </Button>
                         <Button
                           variant="outline"

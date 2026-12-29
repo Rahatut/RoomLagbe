@@ -1,65 +1,69 @@
 import { pool } from '../config/db.js';
+import { HttpError } from '../utils/httpError.js';
 
 export const ApartmentModel = {
   // Helper: Find or create location from lat/lng
-  findOrCreateLocation: async (latitude, longitude, area_name = null) => {
-    // Check if location exists within 50 meters (to avoid duplicates)
-    const existingQuery = `
-      SELECT location_id, area_name 
-      FROM location 
-      WHERE ST_DWithin(
-        geog,
-        ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
-        50
-      )
-      LIMIT 1;
-    `;
-    const { rows: existing } = await pool.query(existingQuery, [longitude, latitude]);
-    
-    if (existing.length > 0) {
-      return existing[0];
-    }
+  findOrCreateLocation: async (latitude, longitude, area_name = null, db = pool) => {
+    // Reuse a location within 50 metres to avoid duplicates
+    const { rows: existing } = await db.query(
+      `SELECT location_id, area_name
+       FROM location
+       WHERE ST_DWithin(geog, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, 50)
+       LIMIT 1`,
+      [longitude, latitude]
+    );
+    if (existing.length > 0) return existing[0];
 
-    // Create new location
-    const insertQuery = `
-      INSERT INTO location (area_name, latitude, longitude)
-      VALUES ($1, $2, $3)
-      RETURNING *;
-    `;
-    const generatedAreaName = area_name || `Location ${latitude.toFixed(4)},${longitude.toFixed(4)}`;
-    const { rows } = await pool.query(insertQuery, [generatedAreaName, latitude, longitude]);
+    const { rows } = await db.query(
+      `INSERT INTO location (area_name, latitude, longitude)
+       VALUES ($1, $2, $3)
+       RETURNING *`,
+      [
+        // Map search results can exceed the column's 200 characters
+        (area_name || `Location ${latitude.toFixed(4)},${longitude.toFixed(4)}`).slice(0, 200),
+        latitude,
+        longitude,
+      ]
+    );
     return rows[0];
   },
 
-  create: async (data) => {
+  create: async (data, db = pool) => {
     let locationId = data.location_id;
 
-    // If lat/lng provided instead of location_id, auto-create location
     if (!locationId && data.latitude && data.longitude) {
       const location = await ApartmentModel.findOrCreateLocation(
-        data.latitude, 
-        data.longitude, 
-        data.area_name
+        Number(data.latitude),
+        Number(data.longitude),
+        data.area_name,
+        db
       );
       locationId = location.location_id;
     }
 
     if (!locationId) {
-      throw new Error('Either location_id or latitude/longitude must be provided');
+      throw new HttpError(400, 'Either location_id or latitude/longitude must be provided');
     }
 
-    const query = `
-      INSERT INTO apartment (owner_id, location_id, title, description, price_total, price_per_person, 
-                            max_occupancy, apartment_type, women_only, available_from)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      RETURNING *;
-    `;
-    const values = [
-      data.owner_id, locationId, data.title || data.name, data.description,
-      data.price_total || data.total_rent, data.price_per_person, 
-      data.max_occupancy, data.apartment_type || data.type, data.women_only, data.available_from
-    ];
-    const { rows } = await pool.query(query, values);
+    const { rows } = await db.query(
+      `INSERT INTO apartment (owner_id, location_id, title, description, price_total, price_per_person,
+                              max_occupancy, apartment_type, women_only, available_from, creator_role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING *`,
+      [
+        data.owner_id,
+        locationId,
+        data.title || data.name,
+        data.description,
+        data.price_total || data.total_rent || null,
+        data.price_per_person || null,
+        data.max_occupancy || null,
+        data.apartment_type || data.type || null,
+        Boolean(data.women_only),
+        data.available_from || null,
+        data.creator_role || 'owner',
+      ]
+    );
     return rows[0];
   },
 
@@ -119,25 +123,4 @@ export const ApartmentModel = {
     );
     return rows[0];
   },
-
-  update: async (id, data) => {
-    const { title, description, price_total, price_per_person, max_occupancy, 
-            apartment_type, women_only, available_from } = data;
-    const { rows } = await pool.query(
-      `UPDATE apartment 
-       SET title = COALESCE($2, title),
-           description = COALESCE($3, description),
-           price_total = COALESCE($4, price_total),
-           price_per_person = COALESCE($5, price_per_person),
-           max_occupancy = COALESCE($6, max_occupancy),
-           apartment_type = COALESCE($7, apartment_type),
-           women_only = COALESCE($8, women_only),
-           available_from = COALESCE($9, available_from)
-       WHERE apartment_id = $1
-       RETURNING *`,
-      [id, title, description, price_total, price_per_person, max_occupancy, 
-       apartment_type, women_only, available_from]
-    );
-    return rows[0];
-  }
 };

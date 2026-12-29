@@ -50,20 +50,25 @@ export function formatDate(dateString) {
   });
 }
 
-// Get fair rent color
+// Fair rent score is 0-100: 75 is the area average, higher means cheaper
 export function getFairRentColor(score) {
   if (score === undefined || score === null) return 'text-gray-400';
-  if (score >= 8) return 'text-green-600';
-  if (score >= 6) return 'text-yellow-600';
+  if (score >= 85) return 'text-green-600';
+  if (score >= 65) return 'text-yellow-600';
   return 'text-red-600';
 }
 
-// Get fair rent label
 export function getFairRentLabel(score) {
   if (score === undefined || score === null) return 'N/A';
-  if (score >= 8) return 'Great Deal';
-  if (score >= 6) return 'Fair Price';
+  if (score >= 85) return 'Great Deal';
+  if (score >= 65) return 'Fair Price';
   return 'Above Average';
+}
+
+/** 'YYYY-MM-DD' in the user's time zone (toISOString would give the UTC date). */
+export function toLocalDateString(date = new Date()) {
+  const offset = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offset).toISOString().slice(0, 10);
 }
 
 // Calculate commute from location to university

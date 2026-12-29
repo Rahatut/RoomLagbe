@@ -9,33 +9,25 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '../components/ui/carousel';
-import { MapContainer, TileLayer, Polyline, CircleMarker, useMap } from 'react-leaflet';
+import { MapContainer, Polyline, CircleMarker } from 'react-leaflet';
+import PlaceSearchInput from '../components/PlaceSearchInput';
+import { OsmTileLayer, FitBounds } from '../components/map';
+import { useWishlistToggle } from '../hooks/useWishlistToggle';
 import listingService from '../services/listing.service';
 import amenityService from '../services/amenity.service';
 import bookingService from '../services/booking.service';
-import { formatCurrency, formatDate, calculateCommute, getFairRentColor, getFairRentLabel } from '../lib/utils';
+import { formatCurrency, formatDate, calculateCommute, getFairRentColor, getFairRentLabel, toLocalDateString } from '../lib/utils';
 import { useApp } from '../context/AppContext';
 import { toast } from 'sonner';
 
-function FitRouteBounds({ coordinates }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!Array.isArray(coordinates) || coordinates.length < 2) {
-      return;
-    }
-
-    map.fitBounds(coordinates, { padding: [20, 20] });
-  }, [coordinates, map]);
-
-  return null;
-}
+const PLACEHOLDER_PHOTO =
+  'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=800&auto=format&fit=crop';
 
 export default function ListingDetailsPage() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { addToWishlist, removeFromWishlist, isInWishlist, currentUser } = useApp();
+  const { currentUser } = useApp();
 
   const typeFromQuery = searchParams.get('type');
   const [listing, setListing] = useState(null);
@@ -44,10 +36,7 @@ export default function ListingDetailsPage() {
 
   const [selectedUniversity, setSelectedUniversity] = useState(null);
   const [universitySearch, setUniversitySearch] = useState('');
-  const [showUniversitySuggestions, setShowUniversitySuggestions] = useState(false);
-  const [searchingUniversities, setSearchingUniversities] = useState(false);
   const [commuteInfo, setCommuteInfo] = useState(null);
-  const [universities, setUniversities] = useState([]);
   const [calculatingCommute, setCalculatingCommute] = useState(false);
 
   const [visitDate, setVisitDate] = useState('');
@@ -91,60 +80,7 @@ export default function ListingDetailsPage() {
     fetchListingAndData();
   }, [id]);
 
-  useEffect(() => {
-    const query = universitySearch.trim();
-    if (query.length < 3) {
-      setUniversities([]);
-      setSearchingUniversities(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(async () => {
-      setSearchingUniversities(true);
-      try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=8`,
-          {
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/json',
-            },
-          }
-        );
-
-        if (!response.ok) {
-          setUniversities([]);
-          return;
-        }
-
-        const data = await response.json();
-        const suggestions = Array.isArray(data)
-          ? data
-            .map((item, index) => ({
-              id: `${index}`,
-              name: item.display_name,
-              latitude: Number.parseFloat(item.lat),
-              longitude: Number.parseFloat(item.lon),
-            }))
-            .filter((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
-          : [];
-
-        setUniversities(suggestions);
-      } catch (error) {
-        if (error.name !== 'AbortError') {
-          setUniversities([]);
-        }
-      } finally {
-        setSearchingUniversities(false);
-      }
-    }, 250);
-
-    return () => {
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [universitySearch]);
+  const { isWishlisted, canWishlist, toggle } = useWishlistToggle(listing);
 
   if (loading) {
     return (
@@ -171,13 +107,12 @@ export default function ListingDetailsPage() {
   }
 
   // Data mapping with safeguards
-  const listingId = listing.listing_id || listing.id;
-  const isWishlisted = isInWishlist(listingId);
+  const listingId = listing.listing_id;
   const isApartment = (listing.listing_type || typeFromQuery) === 'apartment';
 
   const price = listing.price_per_person || listing.pricePerPerson;
   const totalRent = listing.price_total || listing.totalRent;
-  const locationName = listing.location?.area_name || listing.area_name || listing.location;
+  const locationName = listing.location;
   const apartmentType = listing.apartment_type || listing.apartmentType;
   const maxOccupancy = listing.max_occupancy || listing.maxOccupancy;
   const womenOnly = listing.women_only !== undefined ? listing.women_only : listing.womenOnly;
@@ -190,25 +125,8 @@ export default function ListingDetailsPage() {
     listing.verification_status,
   ].includes('verified');
   const description = listing.description || listing.apartment_description || '';
-  const photos = listing.photos || ['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=800&auto=format&fit=crop'];
+  const photos = listing.photos?.length ? listing.photos : [PLACEHOLDER_PHOTO];
   const availabilityDate = listing.available_from || listing.availabilityDate || listing.availableFrom;
-
-  const handleWishlistToggle = () => {
-    // Redirect to login if not authenticated
-    if (!currentUser) {
-      toast.info('Please login to add items to wishlist');
-      navigate('/login');
-      return;
-    }
-    
-    if (isWishlisted) {
-      removeFromWishlist(listingId);
-      toast.success('Removed from wishlist');
-    } else {
-      addToWishlist(listingId);
-      toast.success('Added to wishlist');
-    }
-  };
 
   const getRouteInfo = async (profile, fromLat, fromLon, toLat, toLon) => {
     const response = await fetch(
@@ -245,8 +163,8 @@ export default function ListingDetailsPage() {
     if (!selectedUniversity) return;
 
     // Use coordinates from location object if available
-    const lat = Number.parseFloat(listing.location?.latitude ?? listing.latitude);
-    const lng = Number.parseFloat(listing.location?.longitude ?? listing.longitude);
+    const lat = Number.parseFloat(listing.latitude);
+    const lng = Number.parseFloat(listing.longitude);
 
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       toast.error('Location coordinates not available for this property');
@@ -315,8 +233,8 @@ export default function ListingDetailsPage() {
   };
 
   const handleViewRentAnalytics = () => {
-    const lat = Number.parseFloat(listing?.location?.latitude ?? listing?.latitude);
-    const lng = Number.parseFloat(listing?.location?.longitude ?? listing?.longitude);
+    const lat = Number.parseFloat(listing.latitude);
+    const lng = Number.parseFloat(listing.longitude);
 
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
       toast.error('Location coordinates not available for analytics');
@@ -363,7 +281,7 @@ export default function ListingDetailsPage() {
       setVisitTime('');
     } catch (error) {
       console.error('Error creating booking:', error);
-      const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || 'Failed to send visit request. Please try again.';
+      const errorMessage = error.message || 'Failed to send visit request. Please try again.';
       toast.error(errorMessage);
     } finally {
       setBookingLoading(false);
@@ -423,11 +341,11 @@ export default function ListingDetailsPage() {
                       <span>{locationName}</span>
                     </div>
                   </div>
-                  {(!currentUser || currentUser?.role === 'student') && (currentUser?.user_id || currentUser?.id) !== listing.creator_id && (
+                  {canWishlist && (
                     <Button
                       variant="outline"
                       size="icon"
-                      onClick={handleWishlistToggle}
+                      onClick={toggle}
                       className={isWishlisted ? 'text-red-500 border-red-500' : ''}
                     >
                       <Heart className={`h-5 w-5 ${isWishlisted ? 'fill-current' : ''}`} />
@@ -548,7 +466,7 @@ export default function ListingDetailsPage() {
                 </div>
 
                 {/* Request Visit - Only show for students, and hide if they created this listing */}
-                {currentUser?.role === 'student' && (currentUser?.user_id || currentUser?.id) !== listing.creator_id && (
+                {currentUser?.role === 'student' && currentUser.user_id !== listing.creator_id && (
                   <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                     <DialogTrigger asChild>
                       <Button className="w-full">Request Visit</Button>
@@ -565,7 +483,7 @@ export default function ListingDetailsPage() {
                             value={visitDate}
                             onChange={(e) => setVisitDate(e.target.value)}
                             className="mt-2"
-                            min={new Date().toISOString().split('T')[0]}
+                            min={toLocalDateString()}
                           />
                         </div>
                         <div>
@@ -609,43 +527,18 @@ export default function ListingDetailsPage() {
               <CardContent className="space-y-4">
                 <div>
                   <Label>Search University / Destination</Label>
-                  <div className="relative mt-2">
-                    <Input
-                      value={universitySearch}
-                      onChange={(e) => {
-                        setUniversitySearch(e.target.value);
-                        setShowUniversitySuggestions(true);
-                        setSelectedUniversity(null);
-                      }}
-                      onFocus={() => setShowUniversitySuggestions(true)}
-                      placeholder="Search places via OpenStreetMap (min 3 chars)"
-                    />
-
-                    {showUniversitySuggestions && universitySearch.trim() && (
-                      <div className="absolute z-30 mt-1 w-full rounded-md border bg-white shadow-sm max-h-52 overflow-y-auto">
-                        {searchingUniversities ? (
-                          <div className="px-3 py-2 text-sm text-gray-500">Searching OpenStreetMap...</div>
-                        ) : universities.length > 0 ? (
-                          universities.map((uni) => (
-                            <button
-                              key={uni.id}
-                              type="button"
-                              className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50"
-                              onClick={() => {
-                                setSelectedUniversity(uni);
-                                setUniversitySearch(uni.name);
-                                setShowUniversitySuggestions(false);
-                              }}
-                            >
-                              {uni.name}
-                            </button>
-                          ))
-                        ) : (
-                          <div className="px-3 py-2 text-sm text-gray-500">No matching places found</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                  <PlaceSearchInput
+                    value={universitySearch}
+                    onChange={(value) => {
+                      setUniversitySearch(value);
+                      setSelectedUniversity(null);
+                    }}
+                    onSelect={(place) => {
+                      setSelectedUniversity(place);
+                      setUniversitySearch(place.name);
+                    }}
+                    placeholder="Search places via OpenStreetMap (min 3 chars)"
+                  />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Button onClick={handleCalculateCommute} className="w-full" disabled={!selectedUniversity || calculatingCommute}>
@@ -675,19 +568,16 @@ export default function ListingDetailsPage() {
 
                     <div className="h-44 rounded-lg overflow-hidden border border-gray-200">
                       <MapContainer
-                        center={commuteInfo.origin || [23.8103, 90.4125]}
+                        center={commuteInfo.origin}
                         zoom={13}
                         scrollWheelZoom={false}
                         style={{ height: '100%', width: '100%' }}
                       >
-                        <TileLayer
-                          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                        />
+                        <OsmTileLayer />
                         {Array.isArray(commuteInfo.routeCoordinates) && commuteInfo.routeCoordinates.length > 1 && (
                           <>
                             <Polyline positions={commuteInfo.routeCoordinates} pathOptions={{ color: '#2563eb', weight: 4 }} />
-                            <FitRouteBounds coordinates={commuteInfo.routeCoordinates} />
+                            <FitBounds points={commuteInfo.routeCoordinates} padding={20} />
                           </>
                         )}
                         {Array.isArray(commuteInfo.origin) && (

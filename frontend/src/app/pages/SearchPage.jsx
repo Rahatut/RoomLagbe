@@ -1,7 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Search, Filter, Bookmark, Loader2, MapPin } from 'lucide-react';
-import { MapContainer, TileLayer, CircleMarker, Popup, Circle, useMap } from 'react-leaflet';
+import { Filter, Bookmark, Loader2, MapPin } from 'lucide-react';
+import { MapContainer, CircleMarker, Popup, Circle } from 'react-leaflet';
+import PlaceSearchInput from '../components/PlaceSearchInput';
+import { OsmTileLayer, FitBounds } from '../components/map';
+import { DEFAULT_CENTER, getCoordinates } from '../lib/geo';
 import Navbar from '../components/Navbar';
 import ListingCard from '../components/ListingCard';
 import { Button } from '../components/ui/button';
@@ -17,43 +20,10 @@ import { calculateDistance } from '../lib/utils';
 import { useApp } from '../context/AppContext';
 import { toast } from 'sonner';
 
-function MapFocusController({ focusCoordinates }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!Array.isArray(focusCoordinates) || focusCoordinates.length !== 2) {
-      return;
-    }
-
-    map.setView(focusCoordinates, 14, { animate: true });
-  }, [focusCoordinates, map]);
-
-  return null;
-}
-
-function MapFitToListings({ coordinates }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (!Array.isArray(coordinates) || coordinates.length === 0) {
-      return;
-    }
-
-    if (coordinates.length === 1) {
-      map.setView(coordinates[0], 14, { animate: true });
-      return;
-    }
-
-    map.fitBounds(coordinates, { padding: [30, 30] });
-  }, [coordinates, map]);
-
-  return null;
-}
-
 export default function SearchPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { addSavedSearch, currentUser, isAuthenticated } = useApp();
+  const { addSavedSearch, currentUser } = useApp();
 
   const initialType = searchParams.get('type') || 'all';
   const initialLocation = searchParams.get('location') || '';
@@ -67,9 +37,6 @@ export default function SearchPage() {
   const [priceRange, setPriceRange] = useState([initialMinPrice, initialMaxPrice]);
   const [womenOnly, setWomenOnly] = useState(initialWomenOnly);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchSuggestions, setSearchSuggestions] = useState([]);
-  const [showSearchSuggestions, setShowSearchSuggestions] = useState(false);
-  const [searchingSuggestions, setSearchingSuggestions] = useState(false);
 
   // Data states
   const [listings, setListings] = useState([]);
@@ -83,7 +50,6 @@ export default function SearchPage() {
   const [showMap, setShowMap] = useState(false);
   const [selectedSearchCoordinates, setSelectedSearchCoordinates] = useState(null);
   const [searchRadiusKm, setSearchRadiusKm] = useState(5);
-  const [fallbackCoordinates, setFallbackCoordinates] = useState({});
 
   // Fetch locations on mount
   useEffect(() => {
@@ -98,65 +64,9 @@ export default function SearchPage() {
     fetchLocations();
   }, []);
 
-  // OpenStreetMap suggestions for search bar
-  useEffect(() => {
-    const query = searchQuery.trim();
-    if (query.length < 3) {
-      setSearchSuggestions([]);
-      setSearchingSuggestions(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(async () => {
-      setSearchingSuggestions(true);
-      try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=8`,
-          {
-            signal: controller.signal,
-            headers: { Accept: 'application/json' },
-          }
-        );
-
-        if (!response.ok) {
-          setSearchSuggestions([]);
-          return;
-        }
-
-        const data = await response.json();
-        const suggestions = Array.isArray(data)
-          ? data.map((item, index) => {
-            const displayName = item.display_name || '';
-            const shortName = displayName.split(',')[0]?.trim() || displayName;
-            return {
-              id: `${index}`,
-              shortName,
-              displayName,
-              latitude: Number.parseFloat(item.lat),
-              longitude: Number.parseFloat(item.lon),
-            };
-          })
-          : [];
-
-        setSearchSuggestions(suggestions);
-      } catch (error) {
-        if (error.name !== 'AbortError') {
-          setSearchSuggestions([]);
-        }
-      } finally {
-        setSearchingSuggestions(false);
-      }
-    }, 250);
-
-    return () => {
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [searchQuery]);
-
   // Fetch listings when filters change
   useEffect(() => {
+    let ignore = false; // drop responses that arrive after the filters changed
     const fetchListings = async () => {
       setLoading(true);
       setError(null);
@@ -174,21 +84,15 @@ export default function SearchPage() {
         let fetchedListings = data.listings || data || [];
 
         // Radius-based location filter when a place is selected from OSM suggestions
-        if (selectedSearchCoordinates && Array.isArray(fetchedListings)) {
+        if (selectedSearchCoordinates) {
           const [centerLat, centerLng] = selectedSearchCoordinates;
           fetchedListings = fetchedListings.filter((listing) => {
-            if (!listing || listing.availability_status !== 'available') {
-              return false;
-            }
-
-            const lat = Number.parseFloat(listing.latitude ?? listing.location?.latitude);
-            const lng = Number.parseFloat(listing.longitude ?? listing.location?.longitude);
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-              return false;
-            }
-
-            const distanceKm = calculateDistance(centerLat, centerLng, lat, lng);
-            return distanceKm <= searchRadiusKm;
+            const coordinates = getCoordinates(listing);
+            return (
+              listing.availability_status === 'available' &&
+              coordinates !== null &&
+              calculateDistance(centerLat, centerLng, ...coordinates) <= searchRadiusKm
+            );
           });
         }
 
@@ -198,8 +102,8 @@ export default function SearchPage() {
           fetchedListings = fetchedListings.filter(listing => {
             if (!listing) return false;
             const title = (listing.title || listing.apartment_title || '').toLowerCase();
-            const desc = (listing.description || '').toLowerCase();
-            const locName = (listing.location?.area_name || listing.area_name || listing.location || '').toLowerCase();
+            const desc = (listing.apartment_description || '').toLowerCase();
+            const locName = (listing.location || '').toLowerCase();
 
             return (
               title.includes(searchLower) ||
@@ -209,17 +113,21 @@ export default function SearchPage() {
           });
         }
 
-        setListings(Array.isArray(fetchedListings) ? fetchedListings : []);
+        if (!ignore) setListings(Array.isArray(fetchedListings) ? fetchedListings : []);
       } catch (err) {
+        if (ignore) return;
         console.error('Error fetching listings:', err);
         setError('Failed to load listings. Please try again.');
         toast.error('Failed to load listings');
       } finally {
-        setLoading(false);
+        if (!ignore) setLoading(false);
       }
     };
 
     fetchListings();
+    return () => {
+      ignore = true;
+    };
   }, [listingType, location, priceRange, womenOnly, searchQuery, selectedSearchCoordinates, searchRadiusKm]);
 
   // Separate listings by type
@@ -233,115 +141,19 @@ export default function SearchPage() {
 
   const visibleListings = [...filteredApartments, ...filteredRoomShares];
 
-  useEffect(() => {
-    const listingsMissingCoords = visibleListings.filter((listing) => {
-      const listingId = listing?.listing_id || listing?.id;
-      if (!listingId || fallbackCoordinates[listingId]) {
-        return false;
-      }
+  const listingsForMap = visibleListings.flatMap((listing) => {
+    const coordinates = getCoordinates(listing);
+    return coordinates ? [{ ...listing, latitude: coordinates[0], longitude: coordinates[1] }] : [];
+  });
 
-      const lat = Number.parseFloat(listing?.latitude ?? listing?.location?.latitude);
-      const lng = Number.parseFloat(listing?.longitude ?? listing?.location?.longitude);
-      return !Number.isFinite(lat) || !Number.isFinite(lng);
-    });
-
-    if (listingsMissingCoords.length === 0) {
-      return;
-    }
-
-    const controller = new AbortController();
-
-    const fetchMissingCoordinates = async () => {
-      const resolved = {};
-
-      await Promise.all(
-        listingsMissingCoords.map(async (listing) => {
-          const listingId = listing?.listing_id || listing?.id;
-          const locationQuery = listing?.location?.area_name || listing?.area_name || listing?.location;
-
-          if (!listingId || !locationQuery) {
-            return;
-          }
-
-          try {
-            const response = await fetch(
-              `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(locationQuery)}&limit=1`,
-              {
-                signal: controller.signal,
-                headers: { Accept: 'application/json' },
-              }
-            );
-
-            if (!response.ok) {
-              return;
-            }
-
-            const data = await response.json();
-            const bestMatch = Array.isArray(data) ? data[0] : null;
-
-            const lat = Number.parseFloat(bestMatch?.lat);
-            const lng = Number.parseFloat(bestMatch?.lon);
-
-            if (Number.isFinite(lat) && Number.isFinite(lng)) {
-              resolved[listingId] = { latitude: lat, longitude: lng };
-            }
-          } catch (error) {
-            if (error.name !== 'AbortError') {
-              console.error('Geocoding listing location failed:', error);
-            }
-          }
-        })
-      );
-
-      if (Object.keys(resolved).length > 0) {
-        setFallbackCoordinates((prev) => ({ ...prev, ...resolved }));
-      }
-    };
-
-    fetchMissingCoordinates();
-
-    return () => {
-      controller.abort();
-    };
-  }, [visibleListings, fallbackCoordinates]);
-
-  const listingsForMap = visibleListings
-    .map((listing) => {
-      const listingId = listing?.listing_id || listing?.id;
-      const fallback = listingId ? fallbackCoordinates[listingId] : null;
-      const latitude = Number.parseFloat(
-        listing?.latitude
-        ?? listing?.location?.latitude
-        ?? fallback?.latitude
-        ?? selectedSearchCoordinates?.[0]
-      );
-      const longitude = Number.parseFloat(
-        listing?.longitude
-        ?? listing?.location?.longitude
-        ?? fallback?.longitude
-        ?? selectedSearchCoordinates?.[1]
-      );
-
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-        return null;
-      }
-
-      return {
-        ...listing,
-        latitude,
-        longitude,
-      };
-    })
-    .filter(Boolean);
-
-  const mapCenter = listingsForMap.length > 0
-    ? [listingsForMap[0].latitude, listingsForMap[0].longitude]
-    : [23.8103, 90.4125];
-
-  const resolvedMapCenter = selectedSearchCoordinates || mapCenter;
+  const resolvedMapCenter =
+    selectedSearchCoordinates ||
+    (listingsForMap[0]
+      ? [listingsForMap[0].latitude, listingsForMap[0].longitude]
+      : DEFAULT_CENTER);
 
   const handleSaveSearch = () => {
-    if (!isAuthenticated) {
+    if (!currentUser) {
       toast.error('Please login to save searches');
       return;
     }
@@ -407,47 +219,19 @@ export default function SearchPage() {
                 {/* Search Query */}
                 <div>
                   <Label>Search</Label>
-                  <div className="relative mt-2">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                    <Input
-                      placeholder="Search places via OpenStreetMap..."
-                      value={searchQuery}
-                      onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        setShowSearchSuggestions(true);
-                        setSelectedSearchCoordinates(null);
-                      }}
-                      onFocus={() => setShowSearchSuggestions(true)}
-                      className="pl-10"
-                    />
-
-                    {showSearchSuggestions && searchQuery.trim() && (
-                      <div className="absolute z-30 mt-1 w-full rounded-md border bg-white shadow-sm max-h-52 overflow-y-auto">
-                        {searchingSuggestions ? (
-                          <div className="px-3 py-2 text-sm text-gray-500">Searching OpenStreetMap...</div>
-                        ) : searchSuggestions.length > 0 ? (
-                          searchSuggestions.map((suggestion) => (
-                            <button
-                              key={suggestion.id}
-                              type="button"
-                              className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50"
-                              onClick={() => {
-                                setSearchQuery(suggestion.shortName);
-                                if (Number.isFinite(suggestion.latitude) && Number.isFinite(suggestion.longitude)) {
-                                  setSelectedSearchCoordinates([suggestion.latitude, suggestion.longitude]);
-                                }
-                                setShowSearchSuggestions(false);
-                              }}
-                            >
-                              {suggestion.displayName}
-                            </button>
-                          ))
-                        ) : (
-                          <div className="px-3 py-2 text-sm text-gray-500">No matching places found</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                  <PlaceSearchInput
+                    showIcon
+                    placeholder="Search places via OpenStreetMap..."
+                    value={searchQuery}
+                    onChange={(value) => {
+                      setSearchQuery(value);
+                      setSelectedSearchCoordinates(null);
+                    }}
+                    onSelect={(place) => {
+                      setSearchQuery(place.name.split(',')[0].trim());
+                      setSelectedSearchCoordinates([place.latitude, place.longitude]);
+                    }}
+                  />
                 </div>
 
                 {selectedSearchCoordinates && (
@@ -527,7 +311,7 @@ export default function SearchPage() {
                 </div>
 
                 {/* Save Search */}
-                {isAuthenticated && (
+                {(!currentUser || currentUser.role === 'student') && (
                   <Button onClick={handleSaveSearch} className="w-full" variant="outline">
                     <Bookmark className="h-4 w-4 mr-2" />
                     Save Search
@@ -575,12 +359,12 @@ export default function SearchPage() {
                         scrollWheelZoom={true}
                         className="h-full w-full"
                       >
-                        <MapFocusController focusCoordinates={selectedSearchCoordinates} />
-                        <MapFitToListings coordinates={listingsForMap.map((item) => [item.latitude, item.longitude])} />
-                        <TileLayer
-                          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                        <FitBounds
+                          points={selectedSearchCoordinates
+                            ? [selectedSearchCoordinates]
+                            : listingsForMap.map((item) => [item.latitude, item.longitude])}
                         />
+                        <OsmTileLayer />
 
                         {selectedSearchCoordinates && (
                           <Circle
@@ -593,7 +377,7 @@ export default function SearchPage() {
                         {listingsForMap.map((listing) => {
                           const listingId = listing?.listing_id || listing?.id;
                           const listingTitle = listing?.title || listing?.apartment_title || listing?.room_name || 'Listing';
-                          const listingLocation = listing?.location?.area_name || listing?.area_name || listing?.location || 'Unknown location';
+                          const listingLocation = listing.location || 'Unknown location';
                           const listingTypeValue = listing?.listing_type || 'apartment';
                           const apartmentType = listing?.apartment_type || 'N/A';
                           const maxOccupancy = listing?.max_occupancy || 'N/A';

@@ -1,6 +1,0 @@
-{
-  "dependencies": {
-    "@radix-ui/react-alert-dialog": "^1.1.15",
-    "multer": "^2.1.0"
-  }
-}

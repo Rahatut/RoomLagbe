@@ -1,7 +1,7 @@
 import { pool } from '../config/db.js';
 
 export const RoomModel = {
-  create: async (data) => {
+  create: async (data, db = pool) => {
     const query = `
       INSERT INTO room (apartment_id, std_id, room_name, capacity, price_per_person, women_only)
       VALUES ($1, $2, $3, $4, $5, $6)
@@ -15,7 +15,7 @@ export const RoomModel = {
       data.price_per_person, 
       data.women_only || false
     ];
-    const { rows } = await pool.query(query, values);
+    const { rows } = await db.query(query, values);
     return rows[0];
   },
 

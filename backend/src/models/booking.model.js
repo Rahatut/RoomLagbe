@@ -9,9 +9,9 @@ export const BookingModel = {
     `;
     const values = [
       data.listing_id, 
-      data.std_id || data.student_id, 
-      data.start_date || data.booking_date, 
-      data.end_date || data.booking_date,
+      data.std_id,
+      data.start_date,
+      data.end_date,
       data.visit_time
     ];
     const { rows } = await pool.query(query, values);
@@ -78,20 +78,9 @@ export const BookingModel = {
     return rows[0];
   },
 
-  rejectAllPendingForListing: async (listingId, exceptBookingId) => {
-    const query = `
-      UPDATE booking 
-      SET status = 'rejected' 
-      WHERE listing_id = $1 
-      AND status = 'pending' 
-      AND booking_id != $2;
-    `;
-    await pool.query(query, [listingId, exceptBookingId]);
-  },
-
   // Check for time conflicts with approved visits (2-hour window)
   checkTimeConflict: async (listingId, visitTime, excludeBookingId = null) => {
-    // Check if the new visit time falls within 2 hours after any existing approved or pending visit
+    // Two visits conflict when their 2-hour windows overlap
     const query = `
       SELECT b.*, 
              u.name as student_name, u.email as student_email
@@ -103,10 +92,10 @@ export const BookingModel = {
       ${excludeBookingId ? 'AND b.booking_id != $3' : ''}
       AND (
         -- New visit time is within 2 hours after an existing visit
-        ($2 >= b.visit_time AND $2 < (b.visit_time + INTERVAL '2 hours'))
+        ($2::timestamptz >= b.visit_time AND $2::timestamptz < (b.visit_time + INTERVAL '2 hours'))
         OR
         -- New visit time would block an existing visit (new visit + 2 hours overlaps)
-        (b.visit_time >= $2 AND b.visit_time < ($2::timestamptz + INTERVAL '2 hours'))
+        (b.visit_time >= $2::timestamptz AND b.visit_time < ($2::timestamptz + INTERVAL '2 hours'))
       )
       LIMIT 1;
     `;

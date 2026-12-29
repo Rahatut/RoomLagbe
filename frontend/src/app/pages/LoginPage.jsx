@@ -15,6 +15,7 @@ export default function LoginPage() {
   const { login, register } = useApp();
 
   // Login form state
+  const [tab, setTab] = useState('login');
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
@@ -69,9 +70,7 @@ export default function LoginPage() {
       await register(userData);
       toast.success('Account created successfully! Please login.');
 
-      // Switch to login tab after successful registration
-      const loginTab = document.querySelector('[value="login"]');
-      if (loginTab) loginTab.click();
+      setTab('login');
 
       // Clear registration form
       setRegisterUsername('');
@@ -103,7 +102,7 @@ export default function LoginPage() {
         </div>
 
         <Card>
-          <Tabs defaultValue="login">
+          <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="login" className="font-semibold py-3 px-6">Login</TabsTrigger>
               <TabsTrigger value="register" className="font-semibold py-3 px-6">Register</TabsTrigger>

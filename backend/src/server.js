@@ -1,6 +1,6 @@
-import 'dotenv/config';
 import app from './app.js';
+import { config } from './config/env.js';
 
-app.listen(5000, () => {
-  console.log('RoomLagbe backend running on port 5000');
+app.listen(config.port, () => {
+  console.log(`RoomLagbe backend running on port ${config.port}`);
 });

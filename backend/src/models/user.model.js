@@ -60,6 +60,10 @@ export const UserModel = {
     return result.rows[0];
   },
 
+  updatePassword: async (userId, hashedPassword) => {
+    await pool.query('UPDATE "user" SET password = $2 WHERE user_id = $1', [userId, hashedPassword]);
+  },
+
   // Find users by verification status, optionally filtered by role
   findByVerificationStatus: async (status, role) => {
     let query = 'SELECT * FROM "user" WHERE verification_status = $1';

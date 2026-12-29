@@ -20,13 +20,17 @@ export const ListingModel = {
                   u_owner.verification_status as owner_verification_status,
                   u_student.verification_status as student_verification_status,
                   COALESCE(u_owner.verification_status, u_student.verification_status) as poster_verification_status,
-             COALESCE(a.owner_id, r.std_id) as creator_id
+             COALESCE(a.owner_id, r.std_id) as creator_id,
+             COALESCE(a.price_total, ra.price_total) as price_total,
+             COALESCE(a.apartment_id, ra.apartment_id) as metrics_apartment_id,
+             am.fair_rent_score
       FROM listing l
       LEFT JOIN apartment a ON l.apartment_id = a.apartment_id
       LEFT JOIN room r ON l.room_id = r.room_id
       LEFT JOIN apartment ra ON r.apartment_id = ra.apartment_id
       LEFT JOIN location loc ON a.location_id = loc.location_id
       LEFT JOIN location rloc ON ra.location_id = rloc.location_id
+      LEFT JOIN apartment_metrics am ON am.apartment_id = COALESCE(a.apartment_id, ra.apartment_id)
       LEFT JOIN listing_photo lp ON l.listing_id = lp.listing_id AND lp.is_thumbnail = true
       LEFT JOIN "user" u_owner ON (a.owner_id = u_owner.user_id)
       LEFT JOIN "user" u_student ON (r.std_id = u_student.user_id)
@@ -95,7 +99,10 @@ export const ListingModel = {
                   u_owner.verification_status as owner_verification_status,
                   u_student.verification_status as student_verification_status,
                   COALESCE(u_owner.verification_status, u_student.verification_status) as poster_verification_status,
-             COALESCE(a.owner_id, r.std_id) as creator_id
+             COALESCE(a.owner_id, r.std_id) as creator_id,
+             COALESCE(a.price_total, ra.price_total) as price_total,
+             COALESCE(a.apartment_id, ra.apartment_id) as metrics_apartment_id,
+             am.fair_rent_score
       FROM listing l
       LEFT JOIN apartment a ON l.apartment_id = a.apartment_id
       LEFT JOIN room r ON l.room_id = r.room_id
@@ -104,6 +111,7 @@ export const ListingModel = {
       LEFT JOIN location rloc ON ra.location_id = rloc.location_id
       LEFT JOIN "user" u_owner ON (a.owner_id = u_owner.user_id)
       LEFT JOIN "user" u_student ON (r.std_id = u_student.user_id)
+      LEFT JOIN apartment_metrics am ON am.apartment_id = COALESCE(a.apartment_id, ra.apartment_id)
       WHERE l.listing_id = $1
     `;
     const result = await pool.query(query, [id]);
@@ -113,7 +121,7 @@ export const ListingModel = {
   findWithOwner: async (listingId) => {
     const query = `
       SELECT l.*, 
-             COALESCE(a.owner_id, ra.owner_id, r.std_id) as owner_id,
+             COALESCE(a.owner_id, r.std_id, ra.owner_id) as owner_id,
              COALESCE(a.apartment_id, ra.apartment_id) as apartment_id
       FROM listing l
       LEFT JOIN apartment a ON l.apartment_id = a.apartment_id
@@ -125,9 +133,9 @@ export const ListingModel = {
     return result.rows[0];
   },
 
-  create: async (data) => {
+  create: async (data, db = pool) => {
     const { apartment_id, room_id, listing_type, price_per_person, women_only } = data;
-    const result = await pool.query(
+    const result = await db.query(
       `INSERT INTO listing (apartment_id, room_id, listing_type, price_per_person, women_only)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
@@ -150,18 +158,10 @@ export const ListingModel = {
     return result.rows[0];
   },
 
-  softDelete: async (id) => {
+  setAvailability: async (id, status) => {
     const result = await pool.query(
-      `UPDATE listing SET availability_status = 'deleted'::listing_status WHERE listing_id = $1 RETURNING *`,
-      [id]
-    );
-    return result.rows[0];
-  },
-
-  closeListing: async (id) => {
-    const result = await pool.query(
-      `UPDATE listing SET availability_status = 'closed'::listing_status WHERE listing_id = $1 RETURNING *`,
-      [id]
+      `UPDATE listing SET availability_status = $2::listing_status WHERE listing_id = $1 RETURNING *`,
+      [id, status]
     );
     return result.rows[0];
   },
@@ -196,6 +196,7 @@ export const ListingModel = {
              COALESCE(a.title, ra.title) as apartment_title, 
              r.room_name,
              COALESCE(loc.area_name, rloc.area_name) as location,
+             COALESCE(a.available_from, ra.available_from) as available_from,
              am.view_count,
              am.wishlist_count
       FROM listing l
@@ -223,10 +224,4 @@ export const ListingModel = {
     );
     return result.rows[0];
   },
-
-  // Search with filters (for search service)
-  search: async (filters) => {
-    // This is a more complex search - can be enhanced
-    return await ListingModel.findAll(filters);
-  }
 };

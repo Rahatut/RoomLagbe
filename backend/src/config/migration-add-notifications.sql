@@ -1,8 +1,8 @@
 -- Migration: Add notification table for in-app notifications
 
 CREATE TABLE IF NOT EXISTS notification (
-  notification_id SERIAL PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES "user"(user_id) ON DELETE CASCADE,
+  notification_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES "user"(user_id) ON DELETE CASCADE,
   type VARCHAR(60) NOT NULL,
   title VARCHAR(160) NOT NULL,
   message TEXT NOT NULL,

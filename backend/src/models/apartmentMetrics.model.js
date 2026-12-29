@@ -11,12 +11,12 @@ export const ApartmentMetricsModel = {
     const { apartment_id, fair_rent_score, view_count, wishlist_count } = metricsData;
     const query = `
       INSERT INTO apartment_metrics (apartment_id, fair_rent_score, view_count, wishlist_count)
-      VALUES ($1, $2, $3, $4)
-      ON CONFLICT (apartment_id) 
-      DO UPDATE SET 
-        fair_rent_score = COALESCE(EXCLUDED.fair_rent_score, apartment_metrics.fair_rent_score),
-        view_count = COALESCE(EXCLUDED.view_count, apartment_metrics.view_count),
-        wishlist_count = COALESCE(EXCLUDED.wishlist_count, apartment_metrics.wishlist_count),
+      VALUES ($1, $2, COALESCE($3::int, 0), COALESCE($4::int, 0))
+      ON CONFLICT (apartment_id)
+      DO UPDATE SET
+        fair_rent_score = COALESCE($2, apartment_metrics.fair_rent_score),
+        view_count = COALESCE($3::int, apartment_metrics.view_count),
+        wishlist_count = COALESCE($4::int, apartment_metrics.wishlist_count),
         last_calculated = now()
       RETURNING *;
     `;
@@ -37,27 +37,23 @@ export const ApartmentMetricsModel = {
       `INSERT INTO apartment_metrics (apartment_id, view_count)
        VALUES ($1, 1)
        ON CONFLICT (apartment_id)
-       DO UPDATE SET view_count = apartment_metrics.view_count + 1, last_calculated = now()`,
+       DO UPDATE SET view_count = COALESCE(apartment_metrics.view_count, 0) + 1, last_calculated = now()`,
       [apartmentId]
     );
   },
 
+  // Counts wishlists for the apartment's own listing and for its room shares
   syncWishlistCount: async (apartmentId) => {
     await pool.query(
       `INSERT INTO apartment_metrics (apartment_id, wishlist_count)
        VALUES ($1, (
          SELECT COUNT(*) FROM wishlist w
          JOIN listing l ON w.listing_id = l.listing_id
-         WHERE l.apartment_id = $1
+         LEFT JOIN room r ON l.room_id = r.room_id
+         WHERE COALESCE(l.apartment_id, r.apartment_id) = $1
        ))
        ON CONFLICT (apartment_id)
-       DO UPDATE SET
-         wishlist_count = (
-           SELECT COUNT(*) FROM wishlist w
-           JOIN listing l ON w.listing_id = l.listing_id
-           WHERE l.apartment_id = $1
-         ),
-         last_calculated = now()`,
+       DO UPDATE SET wishlist_count = EXCLUDED.wishlist_count, last_calculated = now()`,
       [apartmentId]
     );
   },

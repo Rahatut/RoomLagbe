@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { UserController } from '../controllers/user.controller.js';
 import { authenticate } from '../middlewares/auth.middleware.js';
-import { uploadVerification } from '../middlewares/uploadVerification.middleware.js';
+import { uploadVerification } from '../middlewares/upload.middleware.js';
 
 const router = Router();
 

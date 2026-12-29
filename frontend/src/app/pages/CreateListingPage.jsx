@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, ImagePlus, X } from 'lucide-react';
-import { MapContainer, TileLayer, CircleMarker, Popup, useMapEvents } from 'react-leaflet';
+import { MapContainer, CircleMarker, Popup } from 'react-leaflet';
+import PlaceSearchInput from '../components/PlaceSearchInput';
+import { OsmTileLayer, FitBounds, MapClickHandler } from '../components/map';
+import { DEFAULT_CENTER, reverseGeocode } from '../lib/geo';
 import Navbar from '../components/Navbar';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -16,16 +19,6 @@ import { useApp } from '../context/AppContext';
 import { toast } from 'sonner';
 import { Checkbox } from '../components/ui/checkbox';
 import { Badge } from '../components/ui/badge';
-
-function LocationPickerMapEvents({ onPick }) {
-  useMapEvents({
-    click: (event) => {
-      onPick(event.latlng);
-    },
-  });
-
-  return null;
-}
 
 export default function CreateListingPage() {
   const navigate = useNavigate();
@@ -42,9 +35,6 @@ export default function CreateListingPage() {
   const [womenOnly, setWomenOnly] = useState(false);
   const [availabilityDate, setAvailabilityDate] = useState('');
   const [locationSearch, setLocationSearch] = useState('');
-  const [showLocationSuggestions, setShowLocationSuggestions] = useState(false);
-  const [locationSuggestions, setLocationSuggestions] = useState([]);
-  const [searchingLocations, setSearchingLocations] = useState(false);
   const [searchFocusPoint, setSearchFocusPoint] = useState(null);
   const [selectedAmenities, setSelectedAmenities] = useState([]);
   const [photoItems, setPhotoItems] = useState([]);
@@ -59,7 +49,7 @@ export default function CreateListingPage() {
     ? [selectedMapLocation.latitude, selectedMapLocation.longitude]
     : searchFocusPoint
       ? [searchFocusPoint.latitude, searchFocusPoint.longitude]
-      : [23.8103, 90.4125];
+      : DEFAULT_CENTER;
 
   // Fetch amenities on mount
   useEffect(() => {
@@ -77,65 +67,13 @@ export default function CreateListingPage() {
     fetchData();
   }, []);
 
-  useEffect(() => {
-    return () => {
-      photoItems.forEach((item) => URL.revokeObjectURL(item.previewUrl));
-    };
-  }, [photoItems]);
-
-  useEffect(() => {
-    const query = locationSearch.trim();
-    if (query.length < 3) {
-      setLocationSuggestions([]);
-      setSearchingLocations(false);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(async () => {
-      setSearchingLocations(true);
-      try {
-        const response = await fetch(
-          `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(query)}&limit=8`,
-          {
-            signal: controller.signal,
-            headers: {
-              Accept: 'application/json',
-            },
-          }
-        );
-
-        if (!response.ok) {
-          setLocationSuggestions([]);
-          return;
-        }
-
-        const data = await response.json();
-        const suggestions = Array.isArray(data)
-          ? data
-            .map((item) => ({
-              label: item.display_name,
-              latitude: Number.parseFloat(item.lat),
-              longitude: Number.parseFloat(item.lon),
-            }))
-            .filter((item) => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))
-          : [];
-
-        setLocationSuggestions(suggestions);
-      } catch (error) {
-        if (error.name !== 'AbortError') {
-          setLocationSuggestions([]);
-        }
-      } finally {
-        setSearchingLocations(false);
-      }
-    }, 250);
-
-    return () => {
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [locationSearch]);
+  // Release preview URLs when leaving the page (removePhoto handles single removals)
+  const photoItemsRef = useRef(photoItems);
+  photoItemsRef.current = photoItems;
+  useEffect(
+    () => () => photoItemsRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl)),
+    []
+  );
 
   const handlePhotoChange = (e) => {
     const files = Array.from(e.target.files || []);
@@ -208,7 +146,7 @@ export default function CreateListingPage() {
           await listingService.uploadPhotos(createdListingId, files);
           toast.success('Listing created successfully!');
         } catch (uploadError) {
-          const uploadMessage = uploadError?.error || uploadError?.message || 'Photo upload failed';
+          const uploadMessage = uploadError?.message || 'Photo upload failed';
           toast.error(`Listing created, but photo upload failed: ${uploadMessage}`);
         }
       } else {
@@ -226,24 +164,6 @@ export default function CreateListingPage() {
     }
   };
 
-  const reverseGeocode = async (latitude, longitude) => {
-    try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
-        { headers: { Accept: 'application/json' } }
-      );
-
-      if (!response.ok) {
-        return `Pinned location (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
-      }
-
-      const data = await response.json();
-      return data?.display_name || `Pinned location (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
-    } catch (error) {
-      return `Pinned location (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
-    }
-  };
-
   const handleMapPick = async ({ lat, lng }) => {
     const areaName = await reverseGeocode(lat, lng);
     setSelectedMapLocation({
@@ -252,8 +172,6 @@ export default function CreateListingPage() {
       areaName,
     });
     setLocationSearch(areaName);
-    setLocationSuggestions([]);
-    setShowLocationSuggestions(false);
     setSearchFocusPoint({ latitude: lat, longitude: lng });
   };
 
@@ -340,51 +258,17 @@ export default function CreateListingPage() {
 
                   <div className="col-span-full">
                     <Label>Choose Location from Map *</Label>
-                    <div className="relative z-50 mt-2">
-                      <Input
-                        value={locationSearch}
-                        onChange={(e) => {
-                          setLocationSearch(e.target.value);
-                          setShowLocationSuggestions(true);
-                        }}
-                        onFocus={() => setShowLocationSuggestions(true)}
-                        placeholder="Search places via OpenStreetMap (min 3 chars)"
-                      />
-
-                      {showLocationSuggestions && locationSearch.trim() && (
-                        <div className="absolute z-[1000] mt-1 w-full rounded-md border bg-white shadow-sm max-h-52 overflow-y-auto">
-                          {searchingLocations ? (
-                            <div className="px-3 py-2 text-sm text-gray-500">Searching OpenStreetMap...</div>
-                          ) : locationSuggestions.length > 0 ? (
-                            locationSuggestions.map((suggestion, index) => (
-                              <button
-                                key={`${suggestion.label}-${index}`}
-                                type="button"
-                                onClick={() => {
-                                  setLocationSearch(suggestion.label);
-                                  setLocationSuggestions([]);
-                                  setShowLocationSuggestions(false);
-                                  setSearchFocusPoint({
-                                    latitude: suggestion.latitude,
-                                    longitude: suggestion.longitude,
-                                  });
-                                  setSelectedMapLocation({
-                                    latitude: suggestion.latitude,
-                                    longitude: suggestion.longitude,
-                                    areaName: suggestion.label,
-                                  });
-                                }}
-                                className="w-full text-left px-3 py-2 text-sm hover:bg-gray-50"
-                              >
-                                {suggestion.label}
-                              </button>
-                            ))
-                          ) : (
-                            <div className="px-3 py-2 text-sm text-gray-500">No matching places on OpenStreetMap</div>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <PlaceSearchInput
+                      value={locationSearch}
+                      onChange={setLocationSearch}
+                      onSelect={(place) => {
+                        const { name, latitude, longitude } = place;
+                        setLocationSearch(name);
+                        setSearchFocusPoint({ latitude, longitude });
+                        setSelectedMapLocation({ latitude, longitude, areaName: name });
+                      }}
+                      placeholder="Search places via OpenStreetMap (min 3 chars)"
+                    />
 
                     <p className="mt-2 text-xs text-gray-500">Suggestions are powered by OpenStreetMap.</p>
 
@@ -395,12 +279,14 @@ export default function CreateListingPage() {
                         scrollWheelZoom={true}
                         className="h-full w-full z-0"
                       >
-                          <TileLayer
-                            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                          />
+                          <OsmTileLayer />
 
-                          <LocationPickerMapEvents onPick={handleMapPick} />
+                          <MapClickHandler onClick={handleMapPick} />
+                          <FitBounds
+                            points={selectedMapLocation
+                              ? [[selectedMapLocation.latitude, selectedMapLocation.longitude]]
+                              : []}
+                          />
 
                           {selectedMapLocation && (
                             <CircleMarker

@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle, Eye, EyeOff, Lock } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import { Button } from '../components/ui/button';
-// ...existing code...
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -19,7 +18,7 @@ import {
   AlertDialogTitle,
 } from '../components/ui/alert-dialog';
 import { useApp } from '../context/AppContext';
-import userService from '../services/user.service.jsx';
+import userService from '../services/user.service';
 import { toast } from 'sonner';
 
 export default function ProfilePage() {
@@ -59,14 +58,6 @@ export default function ProfilePage() {
 
     fetchProfile();
   }, []);
-
-  useEffect(() => {
-    if (currentUser) {
-      setName(currentUser.name || '');
-      setEmail(currentUser.email || '');
-      setPhone(currentUser.phone || '');
-    }
-  }, [currentUser]);
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -139,7 +130,7 @@ export default function ProfilePage() {
                 <CardTitle>Account Information</CardTitle>
                 <div className="flex items-center space-x-2">
                   <Badge className="capitalize">{currentUser.role}</Badge>
-                  {currentUser.role !== 'admin' && currentUser.verified && (
+                  {currentUser.role !== 'admin' && currentUser.verification_status === 'verified' && (
                     <Badge variant="outline" className="text-green-600">
                       <CheckCircle className="h-4 w-4 mr-1" />
                       Verified
