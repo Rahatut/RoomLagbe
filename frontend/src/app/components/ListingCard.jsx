@@ -26,7 +26,6 @@ export default function ListingCard({ listing, type }) {
     listing?.poster_verification_status,
     listing?.owner_verification_status,
     listing?.student_verification_status,
-    listing?.verification_status,
   ].includes('verified');
   const photos = listing?.photos || [];
   const thumbnail = photos.length > 0 ? photos[0] : (listing?.thumbnail || 'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?q=80&w=800&auto=format&fit=crop');

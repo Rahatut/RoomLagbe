@@ -1,7 +1,7 @@
 import multer from 'multer';
 import { HttpError } from '../utils/httpError.js';
 
-// SVG is excluded on purpose: files are served from a public bucket.
+// SVG is excluded on purpose: it can carry scripts.
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 const createUpload = (allowedTypes, message) =>

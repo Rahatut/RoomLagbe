@@ -1,0 +1,59 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Values marked "sync: false" are asked for in the Render dashboard and never stored in git.
+services:
+  - type: web
+    name: roomlagbe-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL # Supabase "Session pooler" string
+        sync: false
+      - key: DATABASE_SSL
+        value: 'true'
+      - key: CLIENT_URL # frontend origin, no trailing slash
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_LISTING_PHOTOS_BUCKET
+        value: listing-photos
+      - key: SUPABASE_VERIFICATION_BUCKET
+        value: verification
+
+  - type: web
+    name: roomlagbe-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - frontend/**
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: VITE_API_URL # backend URL ending in /api; read at build time
+        sync: false

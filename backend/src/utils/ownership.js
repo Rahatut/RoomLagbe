@@ -21,7 +21,8 @@ export const requireOwnedRoom = async (roomId, userId) => {
 };
 
 export const requireOwnedListing = async (listingId, userId) => {
-  const listing = assertFound(await ListingModel.findWithOwner(listingId), 'Listing not found');
+  const found = await ListingModel.findWithOwner(listingId);
+  const listing = assertFound(found?.availability_status !== 'deleted' && found, 'Listing not found');
   assertOwner(listing.owner_id, userId, 'listing');
   return listing;
 };

@@ -36,6 +36,9 @@ export const ListingModel = {
       LEFT JOIN "user" u_student ON (r.std_id = u_student.user_id)
       WHERE 1=1
       AND l.availability_status::text NOT IN ('deleted', 'closed')
+      -- 'unverified' means an admin rejected it; 'pending' listings stay visible
+      AND l.verification_status <> 'unverified'
+      AND COALESCE(a.verification_status, ra.verification_status) <> 'unverified'
     `;
     const values = [];
     let paramCount = 1;
@@ -90,6 +93,7 @@ export const ListingModel = {
              COALESCE(a.max_occupancy, ra.max_occupancy) as max_occupancy,
              COALESCE(a.available_from, ra.available_from) as available_from,
              r.room_name, r.capacity,
+             COALESCE(a.verification_status, ra.verification_status) as apartment_verification_status,
              COALESCE(loc.area_name, rloc.area_name) as location, 
              COALESCE(loc.latitude, rloc.latitude) as latitude, 
              COALESCE(loc.longitude, rloc.longitude) as longitude,

@@ -20,6 +20,8 @@ import { calculateDistance } from '../lib/utils';
 import { useApp } from '../context/AppContext';
 import { toast } from 'sonner';
 
+const MAX_PRICE = 15000;
+
 export default function SearchPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -28,7 +30,7 @@ export default function SearchPage() {
   const initialType = searchParams.get('type') || 'all';
   const initialLocation = searchParams.get('location') || '';
   const initialMinPrice = parseInt(searchParams.get('minPrice')) || 0;
-  const initialMaxPrice = parseInt(searchParams.get('maxPrice')) || 15000;
+  const initialMaxPrice = parseInt(searchParams.get('maxPrice')) || MAX_PRICE;
   const initialWomenOnly = searchParams.get('womenOnly') === 'true';
 
   // Filter states
@@ -77,7 +79,8 @@ export default function SearchPage() {
         if (location) filters.location_id = location;
         if (listingType !== 'all') filters.listing_type = listingType === 'room-share' ? 'room_share' : listingType;
         filters.min_price = priceRange[0];
-        filters.max_price = priceRange[1];
+        // The top of the slider means "no upper limit"
+        if (priceRange[1] < MAX_PRICE) filters.max_price = priceRange[1];
         if (womenOnly) filters.women_only = true;
 
         const data = await listingService.getAll(filters);
@@ -191,7 +194,7 @@ export default function SearchPage() {
   const clearFilters = () => {
     setListingType('all');
     setLocation('');
-    setPriceRange([0, 15000]);
+    setPriceRange([0, MAX_PRICE]);
     setWomenOnly(false);
     setSearchQuery('');
     setSelectedSearchCoordinates(null);
@@ -292,14 +295,14 @@ export default function SearchPage() {
                   <div className="mt-4 px-2">
                     <Slider
                       min={0}
-                      max={15000}
+                      max={MAX_PRICE}
                       step={500}
                       value={priceRange}
                       onValueChange={setPriceRange}
                     />
                     <div className="flex justify-between mt-2 text-sm text-gray-600">
                       <span>৳{priceRange[0]}</span>
-                      <span>৳{priceRange[1]}</span>
+                      <span>৳{priceRange[1]}{priceRange[1] >= MAX_PRICE && '+'}</span>
                     </div>
                   </div>
                 </div>

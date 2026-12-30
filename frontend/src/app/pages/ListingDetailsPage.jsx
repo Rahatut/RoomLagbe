@@ -122,7 +122,6 @@ export default function ListingDetailsPage() {
     listing.poster_verification_status,
     listing.owner_verification_status,
     listing.student_verification_status,
-    listing.verification_status,
   ].includes('verified');
   const description = listing.description || listing.apartment_description || '';
   const photos = listing.photos?.length ? listing.photos : [PLACEHOLDER_PHOTO];
@@ -414,7 +413,7 @@ export default function ListingDetailsPage() {
                   {isApartment && apartmentType && <Badge variant="outline">{apartmentType}</Badge>}
                   {listing.verification_status && (
                     <Badge variant={listing.verification_status === 'verified' ? 'default' : 'outline'}>
-                      {listing.verification_status === 'verified' ? 'Verified' : 'Verification Pending'}
+                      {{ verified: 'Verified', pending: 'Verification Pending', unverified: 'Not approved' }[listing.verification_status]}
                     </Badge>
                   )}
                 </div>
@@ -466,7 +465,9 @@ export default function ListingDetailsPage() {
                 </div>
 
                 {/* Request Visit - Only show for students, and hide if they created this listing */}
-                {currentUser?.role === 'student' && currentUser.user_id !== listing.creator_id && (
+                {currentUser?.role === 'student' && currentUser.user_id !== listing.creator_id &&
+                  listing.availability_status === 'available' &&
+                  ![listing.verification_status, listing.apartment_verification_status].includes('unverified') && (
                   <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                     <DialogTrigger asChild>
                       <Button className="w-full">Request Visit</Button>

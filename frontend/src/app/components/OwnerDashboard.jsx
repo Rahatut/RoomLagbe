@@ -149,6 +149,7 @@ export default function OwnerDashboard() {
                           <p className="text-2xl font-semibold text-gray-900 mt-2">{formatCurrency(item.price_per_person)}/person</p>
                           <p className="text-sm text-gray-500 mt-1">Available from {formatDate(item.created_at)}</p>
                           <div className="flex space-x-2 mt-2">
+                            {item.verification_status === 'unverified' && <Badge variant="destructive">Rejected by admin</Badge>}
                             <Badge variant={item.availability_status === 'available' ? 'default' : item.availability_status === 'closed' ? 'outline' : 'secondary'}
                               className={item.availability_status === 'closed' ? 'text-green-700 border-green-300 bg-green-50' : ''}>
                               {item.availability_status === 'closed' ? '✓ Closed' : item.availability_status}

@@ -95,7 +95,12 @@ export const ApartmentModel = {
       `SELECT a.*, l.area_name, l.latitude, l.longitude 
        FROM apartment a
        JOIN location l ON a.location_id = l.location_id
-       WHERE a.location_id = $1`, 
+       WHERE a.location_id = $1
+         AND a.verification_status <> 'unverified'
+         AND EXISTS (SELECT 1 FROM listing li
+                     WHERE li.apartment_id = a.apartment_id
+                       AND li.availability_status <> 'deleted'
+                       AND li.verification_status <> 'unverified')`, 
       [locationId]
     );
     return rows;

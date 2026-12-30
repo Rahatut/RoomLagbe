@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import authService from '../services/auth.service';
 import wishlistService from '../services/wishlist.service';
+import userService from '../services/user.service';
 import savedSearchService from '../services/savedSearch.service';
 
 const AppContext = createContext(undefined);
@@ -20,6 +21,15 @@ export function AppProvider({ children }) {
   };
 
   const fetchWishlist = async () => setWishlist(await wishlistService.getWishlist());
+
+  // The stored copy goes stale, e.g. after an admin approves or rejects verification
+  useEffect(() => {
+    if (!userId) return;
+    userService
+      .getProfile()
+      .then((profile) => setCurrentUser({ ...authService.getCurrentUser(), ...profile }))
+      .catch((error) => console.error('Failed to refresh profile:', error));
+  }, [userId]);
 
   useEffect(() => {
     setWishlist([]);

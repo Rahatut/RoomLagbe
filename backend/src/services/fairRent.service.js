@@ -25,8 +25,8 @@ export const FairRentService = {
 
     // 3. Calculate average rent per person for the location.
     if (comparableApartments.length === 0) {
-      // No other apartments to compare to. Store a neutral score.
-      await ApartmentMetricsModel.createOrUpdate({ apartment_id: apartmentId, fair_rent_score: 50 });
+      // Nothing to compare with, so there is no score to show
+      await ApartmentMetricsModel.clearFairRent(apartmentId);
       return;
     }
 

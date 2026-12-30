@@ -24,6 +24,9 @@ export const ApartmentMetricsModel = {
     return rows[0];
   },
   
+  clearFairRent: (apartmentId) =>
+    pool.query('UPDATE apartment_metrics SET fair_rent_score = NULL WHERE apartment_id = $1', [apartmentId]),
+
   findByApartment: async (apartmentId) => {
     const { rows } = await pool.query(
       `SELECT * FROM apartment_metrics WHERE apartment_id = $1`,

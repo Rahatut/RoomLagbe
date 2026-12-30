@@ -1,12 +1,13 @@
 import bcrypt from 'bcryptjs';
 import { UserModel } from '../models/user.model.js';
-import { uploadFile } from './storage.service.js';
+import { toPrivateUser } from './userView.js';
+import { uploadPrivateFile } from './storage.service.js';
 import { assertValidPassword } from './auth.service.js';
 import { config } from '../config/env.js';
 import { ROLES } from '../constants/roles.js';
 import { VERIFICATION_STATUS } from '../constants/listingStatus.js';
 import { HttpError, assertFound, requireFields } from '../utils/httpError.js';
-import { toSafeUser, toPublicUser } from '../utils/user.js';
+import { toPublicUser } from '../utils/user.js';
 
 const findUser = async (id) => assertFound(await UserModel.findById(id), 'User not found');
 
@@ -23,13 +24,13 @@ const VERIFICATION_FIELDS = {
 };
 
 export const UserService = {
-  getProfile: async (id) => toSafeUser(await findUser(id)),
+  getProfile: async (id) => toPrivateUser(await findUser(id)),
 
   /** Contact details and ID documents are visible only to the user and admins. */
   async getVisibleUser(id, viewer) {
     const user = await findUser(id);
     const hasFullAccess = viewer.id === user.user_id || viewer.role === ROLES.ADMIN;
-    return hasFullAccess ? toSafeUser(user) : toPublicUser(user);
+    return hasFullAccess ? toPrivateUser(user) : toPublicUser(user);
   },
 
   async updateProfile(userId, { name, email, phone }) {
@@ -43,7 +44,7 @@ export const UserService = {
       email: email || null,
       phone: phone || null,
     });
-    return toSafeUser(assertFound(user, 'User not found'));
+    return toPrivateUser(assertFound(user, 'User not found'));
   },
 
   async changePassword(userId, { currentPassword, newPassword }) {
@@ -61,12 +62,19 @@ export const UserService = {
     const spec = VERIFICATION_FIELDS[role];
     if (!spec) throw new HttpError(400, 'Verification not supported for this role');
 
+    const user = await findUser(id);
+    if (user.verification_status === VERIFICATION_STATUS.VERIFIED) {
+      throw new HttpError(400, 'Your account is already verified');
+    }
+    requireFields(body, spec.fields.map(([, field]) => field));
+    const file = files[spec.proof.file]?.[0];
+    if (!file && !user[spec.proof.column]) requireFields({}, [spec.proof.file]);
+
     const updates = { verification_status: VERIFICATION_STATUS.PENDING };
     for (const [column, field] of spec.fields) updates[column] = body[field];
 
-    const file = files[spec.proof.file]?.[0];
-    if (file) updates[spec.proof.column] = await uploadFile(config.verificationBucket, role, file);
+    if (file) updates[spec.proof.column] = await uploadPrivateFile(config.verificationBucket, role, file);
 
-    return toSafeUser(await UserModel.update(id, updates));
+    return toPrivateUser(await UserModel.update(id, updates));
   },
 };

@@ -40,7 +40,7 @@ export const WishlistModel = {
       LEFT JOIN "user" u_owner ON (a.owner_id = u_owner.user_id)
       LEFT JOIN "user" u_student ON (r.std_id = u_student.user_id)
       LEFT JOIN listing_photo lp ON l.listing_id = lp.listing_id AND lp.is_thumbnail = true
-      WHERE w.user_id = $1
+      WHERE w.user_id = $1 AND l.availability_status <> 'deleted'
       ORDER BY w.added_at DESC
     `;
     const { rows } = await pool.query(query, [userId]);

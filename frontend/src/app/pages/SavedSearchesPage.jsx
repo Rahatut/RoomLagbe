@@ -78,7 +78,7 @@ export default function SavedSearchesPage() {
                           )}
                           {criteria.minPrice !== undefined && (
                             <Badge variant="outline">
-                              Price: ৳{criteria.minPrice} - ৳{criteria.maxPrice ?? 15000}
+                              Price: ৳{criteria.minPrice} - ৳{criteria.maxPrice ?? 15000}{(criteria.maxPrice ?? 15000) >= 15000 && '+'}
                             </Badge>
                           )}
                           {criteria.listingType && <Badge variant="outline">Type: {criteria.listingType}</Badge>}

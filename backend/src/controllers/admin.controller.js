@@ -1,26 +1,21 @@
 import { ApartmentModel } from '../models/apartment.model.js';
 import { ListingModel } from '../models/listing.model.js';
 import { UserModel } from '../models/user.model.js';
-import { NotificationModel } from '../models/notification.model.js';
+import { notify } from '../services/notify.js';
 import { AnalyticsService } from '../services/analytics.service.js';
 import { VERIFICATION_STATUS } from '../constants/listingStatus.js';
 import { ROLES } from '../constants/roles.js';
 import { assertFound } from '../utils/httpError.js';
-import { toSafeUser } from '../utils/user.js';
+import { toPrivateUser } from '../services/userView.js';
 
 const { VERIFIED, UNVERIFIED, PENDING } = VERIFICATION_STATUS;
-
-const notify = (notification) =>
-  NotificationModel.create(notification).catch((err) =>
-    console.warn('Notification creation failed:', err.message)
-  );
 
 const withReason = (subject, reason) =>
   reason ? `${subject} was rejected: ${reason}` : `${subject} was rejected by admin.`;
 
 const getPendingUsers = (role) => async (req, res) => {
   const users = await UserModel.findByVerificationStatus(PENDING, role);
-  res.json(users.map(toSafeUser));
+  res.json(await Promise.all(users.map(toPrivateUser)));
 };
 
 export const AdminController = {
@@ -92,7 +87,7 @@ export const AdminController = {
       message: 'Your verification request has been approved.',
       meta: { user_id: user.user_id },
     });
-    res.json({ message: 'User verification approved', user: toSafeUser(user) });
+    res.json({ message: 'User verification approved', user: await toPrivateUser(user) });
   },
 
   rejectUser: async (req, res) => {
@@ -100,7 +95,14 @@ export const AdminController = {
       await UserModel.updateVerificationStatus(req.params.id, UNVERIFIED),
       'User not found'
     );
-    res.json({ message: 'User verification rejected', user: toSafeUser(user) });
+    notify({
+      user_id: user.user_id,
+      type: 'verification_rejected',
+      title: 'Verification Rejected',
+      message: withReason('Your verification request', req.body?.reason),
+      meta: { user_id: user.user_id },
+    });
+    res.json({ message: 'User verification rejected', user: await toPrivateUser(user) });
   },
 
   getAnalyticsSummary: async (req, res) => res.json(await AnalyticsService.getSummary()),

@@ -4,6 +4,8 @@ import { RoomModel } from '../models/room.model.js';
 import { AmenityModel } from '../models/amenity.model.js';
 import { ListingPhotoModel } from '../models/listingPhoto.model.js';
 import { ApartmentMetricsModel } from '../models/apartmentMetrics.model.js';
+import { BookingModel } from '../models/booking.model.js';
+import { notify } from './notify.js';
 import { FairRentService } from './fairRent.service.js';
 import { uploadFile } from './storage.service.js';
 import { withTransaction } from '../config/db.js';
@@ -40,6 +42,22 @@ const refreshFairRent = (apartmentId) =>
   FairRentService.calculateAndStoreFairRentScore(apartmentId).catch((err) =>
     console.warn('Fair rent calculation failed:', err.message)
   );
+
+// Visit requests make no sense once a listing is off the market
+const closeOpenVisits = async (listingId) => {
+  for (const booking of await BookingModel.closeOpenForListing(listingId)) {
+    notify({
+      user_id: booking.std_id,
+      type: 'listing_unavailable',
+      title: 'Visit Called Off',
+      message: 'The listing is no longer available, so your visit request was closed.',
+      meta: { booking_id: booking.booking_id, listing_id: listingId },
+    });
+  }
+};
+
+// 'deleted' is only reachable through remove()
+const EDITABLE_STATUSES = Object.values(LISTING_STATUS).filter((status) => status !== LISTING_STATUS.DELETED);
 
 export const ListingService = {
   search: (filters) => ListingModel.findAll(filters),
@@ -135,7 +153,14 @@ export const ListingService = {
 
   async update(id, changes, userId) {
     const listing = await requireOwnedListing(id, userId);
+    const { availability_status: status, price_per_person: price } = changes;
+    if (status != null && !EDITABLE_STATUSES.includes(status)) {
+      throw new HttpError(400, `availability_status must be one of: ${EDITABLE_STATUSES.join(', ')}`);
+    }
+    if (price != null && !(Number(price) > 0)) throw new HttpError(400, 'price_per_person must be above 0');
+
     const updated = assertFound(await ListingModel.update(id, changes), 'Listing not found');
+    if (status != null && status !== LISTING_STATUS.AVAILABLE) await closeOpenVisits(id);
     if (changes.price_per_person && listing.listing_type === 'apartment') refreshFairRent(listing.apartment_id);
     return updated;
   },
@@ -143,6 +168,7 @@ export const ListingService = {
   async remove(id, userId) {
     await requireOwnedListing(id, userId);
     await ListingModel.setAvailability(id, LISTING_STATUS.DELETED);
+    await closeOpenVisits(id);
   },
 
   async close(id, userId) {
@@ -151,6 +177,7 @@ export const ListingService = {
       throw new HttpError(400, `Listing is already ${listing.availability_status}`);
     }
     await ListingModel.setAvailability(id, LISTING_STATUS.CLOSED);
+    await closeOpenVisits(id);
   },
 
   async addPhotos(listingId, files, userId) {
