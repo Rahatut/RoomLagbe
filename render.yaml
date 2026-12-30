@@ -1,5 +1,4 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
-# Values marked "sync: false" are asked for in the Render dashboard and never stored in git.
 services:
   - type: web
     name: roomlagbe-api
@@ -28,7 +27,10 @@ services:
       - key: DATABASE_SSL
         value: 'true'
       - key: CLIENT_URL # frontend origin, no trailing slash
-        sync: false
+        fromService:
+          type: web
+          name: roomlagbe-web
+          property: host
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
